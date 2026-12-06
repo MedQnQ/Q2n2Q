@@ -1,0 +1,19 @@
+{
+  "name": "qnq-side-server",
+  "version": "1.0.0",
+  "main": "qnq-side-server.js",
+  "scripts": {
+    "start": "node qnq-side-server.js",
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "description": "",
+  "dependencies": {
+    "better-sqlite3": "^12.11.1",
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "jsonwebtoken": "^9.0.3"
+  }
+}

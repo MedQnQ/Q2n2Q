@@ -1,0 +1,1524 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Medical QnQ Side · Admin Control Panel</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body { background-color: #090e1a; color: #e2e8f0; font-family: system-ui, -apple-system, sans-serif; }
+    .card { background: linear-gradient(180deg, #111827 0%, #0f172a 100%); border: 1px solid #1e293b; border-radius: 0.85rem; box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.35); }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+    .pulse-dot { animation: pulseG 1.6s infinite; }
+    @keyframes pulseG { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.45; transform: scale(1.25); } }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #090e1a; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
+    .pw-eye-btn { position: absolute; right: 0.6rem; top: 50%; transform: translateY(-50%); color: #94a3b8; padding: 0.25rem; border-radius: 0.375rem; transition: all 0.15s; }
+    .pw-eye-btn:hover { color: #f8fafc; background: rgba(255,255,255,0.08); }
+  </style>
+</head>
+<body class="min-h-screen">
+
+  <!-- Login Screen -->
+  <div id="login-screen" class="min-h-screen flex items-center justify-center p-4">
+    <div class="card w-full max-w-md p-8 shadow-2xl border-slate-700/80">
+      <div class="inline-block bg-teal-500 text-slate-950 text-xs font-extrabold px-2.5 py-1 rounded mb-3 tracking-wider">MEDICAL QnQ · SIDE ADMIN</div>
+      <h1 class="text-2xl font-bold text-white mb-2">Side Server Control Panel</h1>
+      <p class="text-slate-400 text-sm mb-6">Enter your <span class="mono text-slate-200">ADMIN_SECRET</span> to unlock full management &amp; analytics.</p>
+      <div id="login-err" class="hidden bg-red-950/80 border border-red-700 text-red-200 text-sm p-3 rounded-lg mb-4"></div>
+      <form id="admin-login-form" class="space-y-4">
+        <div class="relative">
+          <input id="secret-input" type="password" required placeholder="SideAdminMasterKey_..." class="w-full pl-4 pr-11 py-3 rounded-lg bg-slate-900 border border-slate-700 text-white focus:outline-none focus:border-teal-500 mono text-sm">
+          <button type="button" onclick="togglePwInput('secret-input', this)" class="pw-eye-btn" title="Show / Hide Password" aria-label="Show password">
+            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+          </button>
+        </div>
+        <button type="submit" class="w-full py-3 rounded-lg bg-teal-600 hover:bg-teal-500 text-white font-bold transition shadow-lg shadow-teal-900/30">Unlock Dashboard</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Main Dashboard -->
+  <div id="dashboard" class="hidden max-w-[1480px] mx-auto p-4 md:p-6 space-y-5">
+
+    <!-- Top Server Health & Actions Bar -->
+    <div class="card px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex flex-wrap items-center gap-3">
+        <span class="bg-teal-500 text-slate-950 text-xs font-extrabold px-2.5 py-1 rounded tracking-wide">MEDICAL QnQ SIDE</span>
+        <div class="flex items-center gap-3 text-xs mono text-slate-300 bg-slate-900/90 px-3 py-1.5 rounded-lg border border-slate-800">
+          <span>CPU: <b id="h-cpu" class="text-teal-400">-</b></span>
+          <span>•</span>
+          <span>RAM: <b id="h-ram" class="text-sky-400">-</b></span>
+          <span>•</span>
+          <span>Disk: <b id="h-disk" class="text-indigo-400">-</b></span>
+          <span>•</span>
+          <span>Up: <b id="h-up" class="text-emerald-400">-</b></span>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <button id="auto-ref-btn" onclick="toggleAutoRefresh()" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-300 border border-slate-700 transition">⏱ Auto-Refresh: OFF</button>
+        <button onclick="openBackupsModal()" class="px-3 py-1.5 rounded-lg bg-indigo-950/80 hover:bg-indigo-900 text-indigo-300 border border-indigo-800/70 text-xs font-semibold transition">💾 Backups &amp; Restore</button>
+        <button onclick="openPm2LogsModal()" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 border border-slate-700 text-xs font-semibold transition">🖥️ Server Logs</button>
+        <button onclick="exportCsv()" class="px-3 py-1.5 rounded-lg bg-emerald-950/80 hover:bg-emerald-900 text-emerald-300 border border-emerald-800/70 text-xs font-semibold transition">📊 Export CSV</button>
+        <button onclick="loadDashboard()" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 border border-slate-700 transition">↻ Refresh</button>
+        <button onclick="adminLogout()" class="px-3 py-1.5 rounded-lg bg-rose-950/60 hover:bg-rose-900/70 text-xs font-semibold text-rose-300 border border-rose-800/60 transition">Logout</button>
+      </div>
+    </div>
+
+    <!-- Banners Row -->
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
+      <!-- Live Broadcast Banner Bar -->
+      <div class="card p-3.5 flex flex-wrap items-center gap-2 border-amber-900/40">
+        <span class="text-xs font-bold text-amber-400 whitespace-nowrap">📢 Live Top Banner:</span>
+        <input id="broadcast-input" type="text" placeholder="Announcement for all online students..." class="flex-1 min-w-[180px] px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white focus:outline-none focus:border-amber-500">
+        <button onclick="saveBroadcast()" class="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-slate-950 font-bold text-xs transition">Save</button>
+        <button onclick="document.getElementById('broadcast-input').value='';saveBroadcast();" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs transition">Clear</button>
+      </div>
+
+      <!-- Pre-Login Bottom Red Banner Bar -->
+      <div class="card p-3.5 flex flex-wrap items-center gap-2 border-rose-900/50">
+        <span class="text-xs font-bold text-rose-400 whitespace-nowrap">🔴 Pre-Login Bottom Banner:</span>
+        <input id="login-banner-input" type="text" placeholder="Red notice at bottom of login screen..." class="flex-1 min-w-[180px] px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white focus:outline-none focus:border-rose-500">
+        <button onclick="saveLoginBanner()" class="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs transition">Save</button>
+        <button onclick="document.getElementById('login-banner-input').value='';saveLoginBanner();" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs transition">Clear</button>
+      </div>
+    </div>
+
+    <!-- 5 Global Overview Stats Cards -->
+    <div class="grid grid-cols-2 md:grid-cols-5 gap-3.5">
+      <div class="card p-4 border-emerald-800/60">
+        <div class="text-xs text-emerald-400 font-semibold flex items-center gap-1.5">
+          <span class="w-2 h-2 rounded-full bg-emerald-400 pulse-dot inline-block"></span> Online Right Now
+        </div>
+        <div id="stat-online" class="text-2xl font-extrabold text-emerald-400 mt-1">0</div>
+      </div>
+      <div class="card p-4">
+        <div class="text-xs text-slate-400 font-medium">Active Users / Licenses</div>
+        <div id="stat-active" class="text-2xl font-extrabold text-teal-400 mt-1">-</div>
+      </div>
+      <div class="card p-4">
+        <div class="text-xs text-slate-400 font-medium">Unused Free Licenses</div>
+        <div id="stat-unused" class="text-2xl font-extrabold text-sky-400 mt-1">-</div>
+      </div>
+      <div class="card p-4">
+        <div class="text-xs text-slate-400 font-medium">Total Logins Recorded</div>
+        <div id="stat-logins" class="text-2xl font-extrabold text-indigo-400 mt-1">-</div>
+      </div>
+      <div class="card p-4">
+        <div class="text-xs text-slate-400 font-medium">Blocked Device Attempts</div>
+        <div id="stat-blocked" class="text-2xl font-extrabold text-rose-400 mt-1">-</div>
+      </div>
+    </div>
+
+    <!-- Today's Site Usage Analytics Panel -->
+    <div class="card p-5 space-y-4 border-teal-900/50">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 class="text-sm font-bold text-white flex items-center gap-2">
+            <span>📈 Today's Site Usage &amp; Traffic Analytics</span>
+            <span class="text-[11px] font-semibold bg-teal-950 text-teal-300 border border-teal-800 px-2 py-0.5 rounded">LIVE TODAY</span>
+          </h2>
+          <p class="text-xs text-slate-400 mt-0.5">Real-time breakdown of today's student logins, active users, new registrations, course popularity, and hourly activity.</p>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div class="bg-slate-900/90 border border-slate-800 rounded-lg p-3">
+          <div class="text-[11px] text-slate-400">Today's Successful Logins</div>
+          <div id="td-logins" class="text-xl font-extrabold text-teal-400 mt-0.5">0</div>
+        </div>
+        <div class="bg-slate-900/90 border border-slate-800 rounded-lg p-3">
+          <div class="text-[11px] text-slate-400">Unique Students Active Today</div>
+          <div id="td-unique" class="text-xl font-extrabold text-emerald-400 mt-0.5">0</div>
+        </div>
+        <div class="bg-slate-900/90 border border-slate-800 rounded-lg p-3">
+          <div class="text-[11px] text-slate-400">New Account Registrations Today</div>
+          <div id="td-regs" class="text-xl font-extrabold text-sky-400 mt-0.5">0</div>
+        </div>
+        <div class="bg-slate-900/90 border border-slate-800 rounded-lg p-3">
+          <div class="text-[11px] text-slate-400">Blocked Device Attempts Today</div>
+          <div id="td-blocked" class="text-xl font-extrabold text-rose-400 mt-0.5">0</div>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-1">
+        <!-- Today's Course Traffic -->
+        <div class="bg-slate-900/70 border border-slate-800/90 rounded-lg p-3.5">
+          <div class="text-xs font-bold text-slate-300 mb-2.5">🔥 Most Active Courses Today</div>
+          <div id="td-courses" class="space-y-2 text-xs"></div>
+        </div>
+
+        <!-- Today's Hourly Activity Chart -->
+        <div class="bg-slate-900/70 border border-slate-800/90 rounded-lg p-3.5 flex flex-col justify-between">
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-xs font-bold text-slate-300">🕒 24-Hour Login Distribution (UTC)</span>
+            <span class="text-[11px] text-slate-400 mono">00:00 — 23:00</span>
+          </div>
+          <div id="td-hourly" class="h-24 flex items-end gap-1 pt-3"></div>
+          <div class="flex justify-between text-[10px] text-slate-500 mono mt-1">
+            <span>00h</span><span>06h</span><span>12h</span><span>18h</span><span>23h</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- License Generator + Question Banks -->
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+      <!-- License Generator -->
+      <div class="card p-5 space-y-3.5">
+        <h2 class="text-sm font-bold text-white flex items-center justify-between">
+          <span>🔑 Generate Licenses</span>
+          <span class="text-xs font-normal text-slate-400">Latest course, 1 Qty, Lifetime &amp; 1 Device by default</span>
+        </h2>
+
+        <div class="grid grid-cols-1 sm:grid-cols-12 gap-2">
+          <select id="gen-course" onchange="onGenCourseChange()" class="sm:col-span-5 px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white focus:outline-none focus:border-teal-500">
+          </select>
+          <select id="gen-days" class="sm:col-span-3 px-2.5 py-2 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white focus:outline-none focus:border-teal-500" title="Expiration TTL">
+            <option value="0" selected>Lifetime (No Exp)</option>
+            <option value="7">7 Days TTL</option>
+            <option value="30">30 Days TTL</option>
+            <option value="90">90 Days TTL</option>
+            <option value="180">180 Days TTL</option>
+          </select>
+          <select id="gen-devices" class="sm:col-span-2 px-2 py-2 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white focus:outline-none focus:border-teal-500" title="Allowed Devices">
+            <option value="1" selected>1 Device</option>
+            <option value="2">2 Devices</option>
+            <option value="3">3 Devices</option>
+            <option value="5">5 Devices</option>
+            <option value="0">Unlimited</option>
+          </select>
+          <input id="gen-count" type="number" min="1" max="100" value="1" class="sm:col-span-2 px-2 py-2 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white text-center focus:outline-none focus:border-teal-500" title="Number of Licenses">
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <input id="gen-user" type="text" oninput="if(this.value.trim()) document.getElementById('gen-count').value = 1;" placeholder="Optional University ID Number (e.g. 140211119999)" class="px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white mono focus:outline-none focus:border-teal-500">
+          <div class="flex gap-2">
+            <input id="gen-note" type="text" placeholder="Optional Note / Student Name" class="flex-1 px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white focus:outline-none focus:border-teal-500">
+            <button onclick="generateLicenses()" class="px-4 py-2 rounded-lg bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold transition whitespace-nowrap">Generate</button>
+          </div>
+        </div>
+
+        <div id="gen-result-box" class="hidden space-y-2 bg-slate-950 p-3 rounded-lg border border-slate-800">
+          <div class="flex items-center justify-between text-xs text-slate-400">
+            <span>Generated Codes:</span>
+            <button onclick="copyAllGenerated()" class="text-teal-400 hover:text-teal-300 font-semibold">📋 Copy All</button>
+          </div>
+          <div id="gen-list" class="space-y-1 max-h-36 overflow-y-auto mono text-xs"></div>
+        </div>
+      </div>
+
+      <!-- Question Banks (/root/qdata-side) -->
+      <div class="card p-5 space-y-3.5">
+        <h2 class="text-sm font-bold text-white flex items-center justify-between">
+          <span>📚 Question Banks (/root/qdata-side · Newest First)</span>
+          <label class="cursor-pointer px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold transition">
+            + Upload .js File
+            <input id="qfile-upload" type="file" accept=".js" class="hidden" onchange="uploadCourseFile(this)">
+          </label>
+        </h2>
+        <div id="courses-list" class="space-y-2 max-h-44 overflow-y-auto text-xs"></div>
+      </div>
+    </div>
+
+    <!-- Compact Users & Licenses Grid / Table with "More" Details Modal -->
+    <div class="card p-5 space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex flex-wrap items-center gap-3">
+          <div>
+            <h2 class="text-sm font-bold text-white flex items-center gap-2">
+              <span>👥 Users &amp; Licenses Directory</span>
+              <span id="filtered-count-badge" class="text-[11px] bg-slate-800 text-teal-300 border border-slate-700 px-2 py-0.5 rounded mono">0</span>
+            </h2>
+            <p class="text-[11px] text-slate-400">Compact view — click <b class="text-teal-300">More</b> on any user/license to inspect full profile, referral stats, study progress, devices &amp; controls.</p>
+          </div>
+          <div id="bulk-bar" class="hidden flex flex-wrap items-center gap-1.5 bg-slate-900 border border-teal-700/70 px-2.5 py-1 rounded-lg text-xs">
+            <span id="bulk-count" class="text-teal-400 font-bold mr-1">0 selected</span>
+            <button onclick="copySelectedLicenses()" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200">Copy</button>
+            <button onclick="runBulk('reset')" class="px-2 py-0.5 rounded bg-sky-950 text-sky-300">Reset Dev</button>
+            <button onclick="runBulk('clear_pass')" class="px-2 py-0.5 rounded bg-purple-950 text-purple-300" title="Clear passwords for selected users">Clear Pass</button>
+            <button onclick="runBulk('extend7')" class="px-2 py-0.5 rounded bg-indigo-950 text-indigo-300">+7d TTL</button>
+            <button onclick="runBulk('extend30')" class="px-2 py-0.5 rounded bg-indigo-950 text-indigo-300">+30d TTL</button>
+            <button onclick="runBulk('ban')" class="px-2 py-0.5 rounded bg-amber-950 text-amber-300">Ban</button>
+            <button onclick="runBulk('unban')" class="px-2 py-0.5 rounded bg-emerald-950 text-emerald-300">Unban</button>
+            <button onclick="runBulk('delete')" class="px-2 py-0.5 rounded bg-rose-950 text-rose-300">Delete</button>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <input id="search-input" oninput="state.page=1;renderTable()" type="text" placeholder="Search ID, name, ref code, license..." class="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white w-56 focus:outline-none focus:border-teal-500">
+          <select id="course-filter" onchange="state.page=1;renderTable()" class="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white">
+            <option value="ALL_COURSES">All Courses</option>
+          </select>
+          <select id="status-filter" onchange="state.page=1;renderTable()" class="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white">
+            <option value="ALL_ROWS">All Statuses</option>
+            <option value="ONLINE_NOW">Online Right Now</option>
+            <option value="ACTIVE">Active Only</option>
+            <option value="HAS_PASSWORD">Password Set</option>
+            <option value="NO_PASSWORD">No Password Set</option>
+            <option value="UNUSED">Unused Only</option>
+            <option value="BANNED">Banned Only</option>
+            <option value="EXPIRED">Expired Only</option>
+          </select>
+          <button id="view-mode-btn" onclick="toggleViewMode()" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold transition" title="Switch between Compact Table and Grid Cards">View: Table</button>
+          <button onclick="cleanupUnused()" class="px-2.5 py-1.5 rounded-lg bg-rose-950/60 hover:bg-rose-900/70 border border-rose-800/60 text-rose-300 text-xs font-semibold transition">Purge Unused</button>
+        </div>
+      </div>
+
+      <!-- Compact Table Container -->
+      <div id="users-table-wrap" class="overflow-x-auto max-h-[520px] overflow-y-auto border border-slate-800/80 rounded-lg">
+        <table class="w-full text-left border-collapse text-xs">
+          <thead class="sticky top-0 bg-slate-950 z-10">
+            <tr class="border-b border-slate-800 text-slate-400 uppercase text-[11px]">
+              <th class="py-2 px-2.5 w-8"><input id="select-all-cb" type="checkbox" onchange="toggleSelectAll(this)"></th>
+              <th class="py-2 px-2.5">License</th>
+              <th class="py-2 px-2.5">University ID / Name</th>
+              <th class="py-2 px-2.5">Course</th>
+              <th class="py-2 px-2 text-center">Progress</th>
+              <th class="py-2 px-2 text-center">Status</th>
+              <th class="py-2 px-2.5 text-right">Details &amp; Controls</th>
+            </tr>
+          </thead>
+          <tbody id="users-tbody" class="divide-y divide-slate-800/60"></tbody>
+        </table>
+      </div>
+
+      <!-- Compact Grid Container (Optional toggle) -->
+      <div id="users-grid-wrap" class="hidden grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2.5 max-h-[540px] overflow-y-auto pr-1"></div>
+
+      <!-- Pagination Bar -->
+      <div id="pagination-bar" class="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs text-slate-400"></div>
+    </div>
+
+    <!-- Security & Login Logs -->
+    <div class="card p-5 space-y-3">
+      <div class="flex items-center justify-between">
+        <h2 class="text-sm font-bold text-white">🛡️ Recent Login &amp; Device Logs (Last 80)</h2>
+        <button onclick="clearOldLogs()" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs border border-slate-700">🧹 Clear Logs &gt; 30d</button>
+      </div>
+      <div class="overflow-x-auto max-h-64">
+        <table class="w-full text-left border-collapse text-xs">
+          <thead>
+            <tr class="border-b border-slate-800 text-slate-400 uppercase">
+              <th class="py-2 px-3">Time (Tehran)</th>
+              <th class="py-2 px-3">University ID</th>
+              <th class="py-2 px-3">Course</th>
+              <th class="py-2 px-3">Device / Browser</th>
+              <th class="py-2 px-3">IP / Security Flag</th>
+            </tr>
+          </thead>
+          <tbody id="logs-tbody" class="divide-y divide-slate-800/50 mono"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal -->
+  <div id="modal-backdrop" class="fixed inset-0 bg-black/75 hidden items-center justify-center p-4 z-50">
+    <div class="card w-full max-w-3xl max-h-[90vh] flex flex-col p-5 shadow-2xl border-slate-700">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3 mb-3">
+        <h3 id="modal-title" class="text-base font-bold text-white">Details</h3>
+        <button onclick="closeModal()" class="text-slate-400 hover:text-white text-lg font-bold px-2">✕</button>
+      </div>
+      <div id="modal-body" class="overflow-y-auto flex-1 space-y-3 text-xs"></div>
+    </div>
+  </div>
+
+  <div id="toast" class="fixed bottom-5 right-5 hidden bg-slate-800 border border-teal-500 text-white text-xs px-4 py-2.5 rounded-lg shadow-xl z-50"></div>
+
+  <script>
+    const EYE_OPEN_SVG = '<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
+    const EYE_CLOSED_SVG = '<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
+
+    function togglePwInput(inputId, btn) {
+      const inp = document.getElementById(inputId);
+      if (!inp) return;
+      const show = inp.type === 'password';
+      inp.type = show ? 'text' : 'password';
+      btn.innerHTML = show ? EYE_CLOSED_SVG : EYE_OPEN_SVG;
+    }
+
+    function escHtml(s) {
+      return String(s || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
+    function toTehranTime(utcStr) {
+      if (!utcStr || utcStr === '-') return '-';
+      const iso = String(utcStr).includes('T') ? utcStr : String(utcStr).replace(' ', 'T') + 'Z';
+      const d = new Date(iso);
+      if (isNaN(d.getTime())) return utcStr;
+      return d.toLocaleString('sv-SE', { timeZone: 'Asia/Tehran' });
+    }
+
+    let state = {
+      rows: [],
+      courses: [],
+      logs: [],
+      backups: [],
+      todayAnalytics: null,
+      lastGenerated: [],
+      selected: new Set(),
+      autoTimer: null,
+      courseInitialized: false,
+      viewMode: 'table',
+      page: 1,
+      pageSize: 30
+    };
+
+    function toggleViewMode() {
+      state.viewMode = state.viewMode === 'table' ? 'grid' : 'table';
+      const btn = document.getElementById('view-mode-btn');
+      if (btn) btn.textContent = state.viewMode === 'table' ? 'View: Table' : 'View: Cards';
+      renderTable();
+    }
+
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.classList.remove('hidden');
+      setTimeout(() => t.classList.add('hidden'), 2600);
+    }
+
+    function openModal(title, htmlContent) {
+      document.getElementById('modal-title').textContent = title;
+      document.getElementById('modal-body').innerHTML = htmlContent;
+      const m = document.getElementById('modal-backdrop');
+      m.classList.remove('hidden');
+      m.classList.add('flex');
+    }
+
+    function closeModal() {
+      const m = document.getElementById('modal-backdrop');
+      m.classList.add('hidden');
+      m.classList.remove('flex');
+    }
+
+    async function api(url, opts = {}) {
+      const savedSecret = sessionStorage.getItem('qb_admin_secret') || '';
+      const res = await fetch(url, {
+        ...opts,
+        headers: {
+          'Content-Type': 'application/json',
+          ...(savedSecret ? { 'x-admin-secret': savedSecret } : {}),
+          ...(opts.headers || {})
+        }
+      });
+      if (res.status === 401 || res.status === 403) {
+        sessionStorage.removeItem('qb_admin_secret');
+        document.getElementById('dashboard').classList.add('hidden');
+        document.getElementById('login-screen').classList.remove('hidden');
+        throw new Error('Unauthorized');
+      }
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || 'Request failed');
+      }
+      return data;
+    }
+
+    document.getElementById('admin-login-form').onsubmit = async (e) => {
+      e.preventDefault();
+      const secret = document.getElementById('secret-input').value.trim();
+      const errEl = document.getElementById('login-err');
+      errEl.classList.add('hidden');
+      try {
+        const res = await fetch('/admin/ui-login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ secret })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          errEl.textContent = data.error || 'Invalid secret';
+          errEl.classList.remove('hidden');
+          return;
+        }
+        sessionStorage.setItem('qb_admin_secret', secret);
+        document.getElementById('secret-input').value = '';
+        await loadDashboard(true);
+      } catch (err) {
+        errEl.textContent = (err && err.message && err.message !== 'Unauthorized') ? err.message : 'Connection or authentication failed';
+        errEl.classList.remove('hidden');
+      }
+    };
+
+    async function adminLogout() {
+      sessionStorage.removeItem('qb_admin_secret');
+      await fetch('/admin/ui-logout', { method: 'POST' });
+      location.reload();
+    }
+
+    function onGenCourseChange() {
+      const courseVal = document.getElementById('gen-course').value;
+      const devSel = document.getElementById('gen-devices');
+      if (courseVal === 'ALL') {
+        devSel.value = '0';
+        devSel.disabled = true;
+        devSel.classList.add('opacity-60', 'cursor-not-allowed');
+      } else {
+        if (devSel.disabled) {
+          devSel.disabled = false;
+          devSel.value = '1';
+          devSel.classList.remove('opacity-60', 'cursor-not-allowed');
+        }
+      }
+    }
+
+    function toggleAutoRefresh() {
+      const btn = document.getElementById('auto-ref-btn');
+      if (state.autoTimer) {
+        clearInterval(state.autoTimer);
+        state.autoTimer = null;
+        btn.textContent = '⏱ Auto-Refresh: OFF';
+        btn.className = 'px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-300 border border-slate-700 transition';
+      } else {
+        state.autoTimer = setInterval(loadDashboard, 15000);
+        btn.textContent = '🟢 Auto-Refresh: 15s';
+        btn.className = 'px-3 py-1.5 rounded-lg bg-emerald-950 hover:bg-emerald-900 text-xs font-semibold text-emerald-300 border border-emerald-700 transition';
+      }
+    }
+
+    function renderTodayAnalytics(ta) {
+      ta = ta || { todayLogins: 0, todayUniqueUsers: 0, todayRegistrations: 0, todayBlocked: 0, todayByCourse: [], hourlyActivity: new Array(24).fill(0) };
+      document.getElementById('td-logins').textContent = ta.todayLogins || 0;
+      document.getElementById('td-unique').textContent = ta.todayUniqueUsers || 0;
+      document.getElementById('td-regs').textContent = ta.todayRegistrations || 0;
+      document.getElementById('td-blocked').textContent = ta.todayBlocked || 0;
+
+      const byCourseEl = document.getElementById('td-courses');
+      if (!ta.todayByCourse || !ta.todayByCourse.length) {
+        byCourseEl.innerHTML = '<div class="text-slate-500 py-3">No course logins recorded yet today.</div>';
+      } else {
+        const maxC = Math.max(1, ...ta.todayByCourse.map(x => x.cnt || 0));
+        byCourseEl.innerHTML = ta.todayByCourse.map(x => {
+          const pct = Math.max(6, Math.round(((x.cnt || 0) / maxC) * 100));
+          return `
+            <div>
+              <div class="flex justify-between text-xs mb-1">
+                <span class="mono font-semibold text-slate-200">${escHtml(x.course)}</span>
+                <span class="text-teal-300 font-bold">${x.cnt} logins · ${x.uniq || 0} students</span>
+              </div>
+              <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
+                <div class="h-full bg-teal-500 rounded-full" style="width:${pct}%"></div>
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+
+      const hourlyEl = document.getElementById('td-hourly');
+      const rawHrs = Array.isArray(ta.hourlyActivity) && ta.hourlyActivity.length === 24 ? ta.hourlyActivity : new Array(24).fill(0);
+      const hrs = rawHrs.map(x => Number(typeof x === 'object' && x ? (x.cnt ?? x.count ?? 0) : x) || 0);
+      const maxH = Math.max(1, ...hrs);
+      hourlyEl.innerHTML = hrs.map((cnt, h) => {
+        const heightPct = cnt > 0 ? Math.max(12, Math.round((cnt / maxH) * 100)) : 4;
+        const barColor = cnt > 0 ? 'bg-teal-500 hover:bg-teal-400' : 'bg-slate-800';
+        return `<div class="flex-1 flex flex-col items-center justify-end h-full group relative">
+          <div class="w-full rounded-t ${barColor} transition-all" style="height:${heightPct}%" title="${String(h).padStart(2, '0')}:00 — ${cnt} logins"></div>
+        </div>`;
+      }).join('');
+    }
+
+    async function loadDashboard(throwOnError = false) {
+      try {
+        const data = await api('/admin/overview');
+        state.rows = data.rows || [];
+        state.courses = data.courses || [];
+        state.logs = data.logs || [];
+        state.backups = data.backups || [];
+        state.todayAnalytics = data.todayAnalytics || null;
+
+        document.getElementById('login-screen').classList.add('hidden');
+        document.getElementById('dashboard').classList.remove('hidden');
+
+        document.getElementById('stat-online').textContent = data.stats.onlineNow;
+        document.getElementById('stat-active').textContent = data.stats.active;
+        document.getElementById('stat-unused').textContent = data.stats.unused;
+        document.getElementById('stat-logins').textContent = data.stats.totalLogins;
+        document.getElementById('stat-blocked').textContent = data.stats.blockedAttempts;
+
+        renderTodayAnalytics(state.todayAnalytics);
+
+        if (data.health) {
+          document.getElementById('h-cpu').textContent = data.health.cpuPct + '%';
+          document.getElementById('h-ram').textContent = data.health.ramText + ' (' + data.health.usedMemPct + '%)';
+          document.getElementById('h-disk').textContent = data.health.diskPct;
+          document.getElementById('h-up').textContent = data.health.uptime;
+        }
+
+        const bInput = document.getElementById('broadcast-input');
+        if (document.activeElement !== bInput) {
+          bInput.value = data.broadcast || '';
+        }
+        const lbInput = document.getElementById('login-banner-input');
+        if (lbInput && document.activeElement !== lbInput) {
+          lbInput.value = data.loginBanner || '';
+        }
+
+        // Populate course select: newest added course first, ALL at bottom
+        const sel = document.getElementById('gen-course');
+        const prevVal = sel.value;
+        sel.innerHTML = state.courses.map((c, idx) =>
+          `<option value="${c.slug}">${c.slug} (${c.qCount} Qs)${idx === 0 ? ' ★ Newest' : ''}</option>`
+        ).join('') + '<option value="ALL">ALL (Master Admin Key)</option>';
+
+        if (!state.courseInitialized) {
+          if (state.courses.length > 0) sel.value = state.courses[0].slug;
+          else sel.value = 'ALL';
+          state.courseInitialized = true;
+        } else if (prevVal) {
+          sel.value = prevVal;
+        }
+        onGenCourseChange();
+
+        // Populate course filter dropdown in table
+        const cFilter = document.getElementById('course-filter');
+        if (cFilter) {
+          const prevCf = cFilter.value || 'ALL_COURSES';
+          const uniqueCourses = Array.from(new Set(state.rows.map(r => r.course).filter(Boolean)));
+          cFilter.innerHTML = '<option value="ALL_COURSES">All Courses</option>' +
+            uniqueCourses.map(c => `<option value="${escHtml(c)}">${escHtml(c)}</option>`).join('');
+          if (uniqueCourses.includes(prevCf)) cFilter.value = prevCf;
+        }
+
+        // Render courses list with Lock/Unlock toggle
+        const cList = document.getElementById('courses-list');
+        cList.innerHTML = state.courses.length ? state.courses.map((c, i) => `
+          <div class="flex items-center justify-between bg-slate-900/90 px-3 py-2 rounded-lg border ${c.locked ? 'border-amber-700/70' : 'border-slate-800'}">
+            <div class="flex items-center flex-wrap gap-1.5">
+              <span class="mono font-bold text-slate-200">${c.slug}.js</span>
+              ${i === 0 ? '<span class="text-[10px] bg-teal-950 text-teal-300 border border-teal-800 px-1.5 py-0.2 rounded">NEWEST</span>' : ''}
+              ${c.locked ? '<span class="text-[10px] bg-amber-950 text-amber-300 border border-amber-800 px-1.5 py-0.2 rounded">LOCKED</span>' : ''}
+              <span class="text-xs text-teal-400 bg-teal-950/60 px-2 py-0.5 rounded">${c.qCount} Qs</span>
+              <span class="text-xs text-slate-500">${c.sizeKb} KB</span>
+            </div>
+            <div class="flex items-center gap-1">
+              <button onclick="toggleCourseLock('${c.slug}')" class="px-2 py-1 rounded ${c.locked ? 'bg-amber-900/60 text-amber-200' : 'bg-slate-800 text-slate-300'} hover:bg-slate-700" title="Lock/Unlock course for students">${c.locked ? 'Unlock' : 'Lock'}</button>
+              <button onclick="openCourseEditor('${c.slug}')" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-sky-300">Edit</button>
+              <a href="/admin/ui-course-raw?slug=${c.slug}&download=1" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-emerald-300">DL</a>
+              <button onclick="deleteCourseFile('${c.slug}')" class="px-2 py-1 rounded bg-rose-950/60 hover:bg-rose-900 text-rose-300">Del</button>
+            </div>
+          </div>
+        `).join('') : '<div class="text-slate-500 text-xs">No course files in /root/qdata-side</div>';
+
+        renderTable();
+        renderLogs();
+      } catch (e) {
+        if (throwOnError) throw e;
+      }
+    }
+
+    async function toggleCourseLock(slug) {
+      const res = await api('/admin/ui-action', {
+        method: 'POST',
+        body: JSON.stringify({ action: 'toggle_course_lock', slug })
+      });
+      showToast(res.locked ? `Locked ${slug} for maintenance` : `Unlocked ${slug}`);
+      loadDashboard();
+    }
+
+    function getFilteredRows() {
+      const q = document.getElementById('search-input').value.trim().toLowerCase();
+      const st = document.getElementById('status-filter').value;
+      const cf = document.getElementById('course-filter') ? document.getElementById('course-filter').value : 'ALL_COURSES';
+      return state.rows.filter(r => {
+        if (cf !== 'ALL_COURSES' && r.course !== cf) return false;
+        if (st === 'ONLINE_NOW' && r.is_online_now !== 1) return false;
+        if (st === 'HAS_PASSWORD' && Number(r.has_password) !== 1) return false;
+        if (st === 'NO_PASSWORD' && (r.user === '--- FREE ---' || Number(r.has_password) === 1)) return false;
+        if (!['ALL_ROWS', 'ONLINE_NOW', 'HAS_PASSWORD', 'NO_PASSWORD'].includes(st) && r.status !== st) return false;
+        if (!q) return true;
+        return (r.license || '').toLowerCase().includes(q) ||
+               (r.user || '').toLowerCase().includes(q) ||
+               (r.note || '').toLowerCase().includes(q) ||
+               (r.full_name || '').toLowerCase().includes(q) ||
+               (r.major || '').toLowerCase().includes(q) ||
+               (r.term || '').toLowerCase().includes(q) ||
+               (r.referral_code || '').toLowerCase().includes(q) ||
+               (r.my_referral_code || '').toLowerCase().includes(q) ||
+               (r.course || '').toLowerCase().includes(q);
+      });
+    }
+
+    function statusBadgeHtml(r) {
+      if (r.status === 'BANNED') return '<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-950 text-rose-300 border border-rose-800">BANNED</span>';
+      if (r.status === 'EXPIRED') return '<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-950 text-amber-300 border border-amber-800">EXPIRED</span>';
+      if (r.status === 'ACTIVE') return '<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-teal-950 text-teal-300 border border-teal-800">ACTIVE</span>';
+      return '<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-slate-800 text-slate-400">UNUSED</span>';
+    }
+
+    function renderTable() {
+      const filtered = getFilteredRows();
+      const cntBadge = document.getElementById('filtered-count-badge');
+      if (cntBadge) cntBadge.textContent = `${filtered.length} rows`;
+
+      const totalPages = Math.max(1, Math.ceil(filtered.length / state.pageSize));
+      if (state.page > totalPages) state.page = totalPages;
+      const startIdx = (state.page - 1) * state.pageSize;
+      const pageRows = filtered.slice(startIdx, startIdx + state.pageSize);
+
+      const tblWrap = document.getElementById('users-table-wrap');
+      const gridWrap = document.getElementById('users-grid-wrap');
+      const tbody = document.getElementById('users-tbody');
+
+      if (state.viewMode === 'grid') {
+        tblWrap.classList.add('hidden');
+        gridWrap.classList.remove('hidden');
+        gridWrap.innerHTML = pageRows.map(r => {
+          const checked = state.selected.has(r.license) ? 'checked' : '';
+          const onlineDot = r.is_online_now === 1
+            ? '<span class="inline-block w-2 h-2 rounded-full bg-emerald-400 pulse-dot mr-1" title="Online right now"></span>'
+            : '';
+          const prog = r.progress_answered > 0
+            ? `<span class="text-teal-300 mono text-[11px]">${r.progress_answered} Qs (${Math.round((r.progress_correct / r.progress_answered) * 100)}%)</span>`
+            : '<span class="text-slate-500 text-[11px]">No sync</span>';
+          return `
+            <div class="bg-slate-900/90 border ${r.is_online_now ? 'border-emerald-700/70' : 'border-slate-800'} rounded-lg p-3 flex flex-col justify-between gap-2 hover:border-slate-700 transition">
+              <div>
+                <div class="flex items-center justify-between gap-1.5 mb-1.5">
+                  <label class="flex items-center gap-1.5 cursor-pointer">
+                    <input type="checkbox" ${checked} onchange="toggleRowSelect('${r.license}', this.checked)">
+                    <span class="mono font-bold text-slate-200 text-xs">${r.license}</span>
+                  </label>
+                  ${statusBadgeHtml(r)}
+                </div>
+                <div class="text-xs font-semibold text-white truncate">
+                  ${onlineDot}${r.user === '--- FREE ---' ? '<span class="text-slate-500 italic">Unused License</span>' : escHtml(r.user)}
+                  ${r.full_name ? `<span class="text-slate-300 font-normal"> · ${escHtml(r.full_name)}</span>` : ''}
+                </div>
+                ${(() => {
+                  const cLabel = r.user_custom_override
+                    ? (r.user_has_all ? 'ALL (Custom)' : `${(r.user_courses || []).length} course(s)`)
+                    : r.course;
+                  return `<div class="text-[11px] text-slate-400 mono truncate mt-0.5">${escHtml(cLabel)}</div>`;
+                })()}
+              </div>
+              <div class="flex items-center justify-between pt-2 border-t border-slate-800/80">
+                ${prog}
+                <div class="flex items-center gap-1">
+                  <button onclick="copyText('${r.license}')" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px]">Copy</button>
+                  <button onclick="openMoreModal('${r.license}')" class="px-2.5 py-1 rounded bg-teal-600 hover:bg-teal-500 text-white font-bold text-[11px]">More ▾</button>
+                </div>
+              </div>
+            </div>
+          `;
+        }).join('') || '<div class="col-span-full text-center text-slate-500 py-8">No matching records found.</div>';
+      } else {
+        gridWrap.classList.add('hidden');
+        tblWrap.classList.remove('hidden');
+        tbody.innerHTML = pageRows.map(r => {
+          const checked = state.selected.has(r.license) ? 'checked' : '';
+          const onlineDot = r.is_online_now === 1
+            ? '<span class="inline-block w-2 h-2 rounded-full bg-emerald-400 pulse-dot mr-1.5" title="Online right now"></span>'
+            : '';
+          const passDot = r.user === '--- FREE ---'
+            ? ''
+            : (Number(r.has_password) === 1
+                ? '<span class="ml-1 text-[10px] text-emerald-400 font-semibold" title="Password Set">• Pass</span>'
+                : '<span class="ml-1 text-[10px] text-amber-400 font-semibold" title="No Password Set">• NoPass</span>');
+          const progCell = r.progress_answered > 0
+            ? `<span class="mono text-teal-300 font-semibold">${r.progress_answered} Qs</span> <span class="text-slate-400 text-[10px]">(${Math.round((r.progress_correct / r.progress_answered) * 100)}%)</span>`
+            : '<span class="text-slate-600">-</span>';
+
+          return `
+            <tr class="hover:bg-slate-900/60 ${r.is_online_now ? 'bg-emerald-950/10' : ''}">
+              <td class="py-2 px-2.5"><input type="checkbox" ${checked} onchange="toggleRowSelect('${r.license}', this.checked)"></td>
+              <td class="py-2 px-2.5 mono font-bold text-slate-200 whitespace-nowrap">
+                <button onclick="copyText('${r.license}')" class="hover:text-teal-400" title="Click to copy license">${r.license}</button>
+              </td>
+              <td class="py-2 px-2.5 whitespace-nowrap">
+                ${onlineDot}
+                <span class="${r.user === '--- FREE ---' ? 'text-slate-500 italic' : 'font-semibold text-white'}">${escHtml(r.user)}</span>
+                ${r.full_name ? `<span class="text-slate-300 ml-1">(${escHtml(r.full_name)})</span>` : ''}
+                ${passDot}
+              </td>
+              <td class="py-2 px-2.5 mono text-slate-300 whitespace-nowrap">
+                ${escHtml(r.course)}
+                ${r.user_custom_override
+                  ? (r.user_has_all
+                      ? '<span class="ml-1 px-1.5 py-0.5 rounded bg-teal-950 text-teal-300 border border-teal-800/70 text-[10px] font-bold">ALL</span>'
+                      : `<span class="ml-1 px-1.5 py-0.5 rounded bg-indigo-950 text-indigo-300 border border-indigo-800/70 text-[10px] font-bold">${(r.user_courses || []).length} custom</span>`)
+                  : ''}
+              </td>
+              <td class="py-2 px-2 text-center whitespace-nowrap">${progCell}</td>
+              <td class="py-2 px-2 text-center whitespace-nowrap">${statusBadgeHtml(r)}</td>
+              <td class="py-2 px-2.5 text-right whitespace-nowrap space-x-1">
+                <button onclick="openMoreModal('${r.license}')" class="px-2.5 py-1 rounded bg-teal-600 hover:bg-teal-500 text-white font-bold text-xs shadow-sm">More ▾</button>
+              </td>
+            </tr>
+          `;
+        }).join('') || '<tr><td colspan="7" class="py-6 text-center text-slate-500">No matching users or licenses found.</td></tr>';
+      }
+
+      // Render pagination controls
+      const pagBar = document.getElementById('pagination-bar');
+      if (pagBar) {
+        pagBar.innerHTML = `
+          <div>Showing <b>${filtered.length ? startIdx + 1 : 0}–${Math.min(filtered.length, startIdx + state.pageSize)}</b> of <b>${filtered.length}</b></div>
+          <div class="flex items-center gap-1.5">
+            <select onchange="state.pageSize=Number(this.value);state.page=1;renderTable()" class="px-2 py-1 rounded bg-slate-900 border border-slate-700 text-slate-300 text-xs">
+              <option value="20" ${state.pageSize === 20 ? 'selected' : ''}>20 / page</option>
+              <option value="30" ${state.pageSize === 30 ? 'selected' : ''}>30 / page</option>
+              <option value="60" ${state.pageSize === 60 ? 'selected' : ''}>60 / page</option>
+              <option value="500" ${state.pageSize === 500 ? 'selected' : ''}>500 / page</option>
+            </select>
+            <button onclick="if(state.page>1){state.page--;renderTable()}" ${state.page <= 1 ? 'disabled' : ''} class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200">Prev</button>
+            <span class="mono px-2">Page ${state.page} / ${totalPages}</span>
+            <button onclick="if(state.page<${totalPages}){state.page++;renderTable()}" ${state.page >= totalPages ? 'disabled' : ''} class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200">Next</button>
+          </div>
+        `;
+      }
+
+      updateBulkBar();
+    }
+
+    async function quickExtend(license, days) {
+      await api('/admin/ui-action', {
+        method: 'POST',
+        body: JSON.stringify({ action: 'extend_ttl', license, days })
+      });
+      showToast(`Extended ${license} by +${days} days!`);
+      await loadDashboard();
+      openMoreModal(license);
+    }
+
+    function toggleRowSelect(lic, isChecked) {
+      if (isChecked) state.selected.add(lic);
+      else state.selected.delete(lic);
+      updateBulkBar();
+    }
+
+    function toggleSelectAll(cb) {
+      const filtered = getFilteredRows();
+      if (cb.checked) filtered.forEach(r => state.selected.add(r.license));
+      else filtered.forEach(r => state.selected.delete(r.license));
+      renderTable();
+    }
+
+    function updateBulkBar() {
+      const bar = document.getElementById('bulk-bar');
+      const cnt = state.selected.size;
+      if (cnt > 0) {
+        bar.classList.remove('hidden');
+        document.getElementById('bulk-count').textContent = cnt + ' selected';
+      } else {
+        bar.classList.add('hidden');
+      }
+    }
+
+    function copySelectedLicenses() {
+      const arr = Array.from(state.selected);
+      if (!arr.length) return;
+      navigator.clipboard.writeText(arr.join('\n'));
+      showToast(`Copied ${arr.length} selected licenses!`);
+    }
+
+    async function runBulk(subAction) {
+      const licenses = Array.from(state.selected);
+      if (!licenses.length) return;
+      if (subAction === 'delete' && !confirm(`Delete ${licenses.length} selected licenses?`)) return;
+      if (subAction === 'clear_pass' && !confirm(`Clear passwords for ${licenses.length} selected users?`)) return;
+      await api('/admin/ui-action', {
+        method: 'POST',
+        body: JSON.stringify({ action: 'bulk', subAction, licenses })
+      });
+      state.selected.clear();
+      const cb = document.getElementById('select-all-cb');
+      if (cb) cb.checked = false;
+      showToast(`Bulk [${subAction}] completed!`);
+      loadDashboard();
+    }
+
+    function openMoreModal(license) {
+      const row = state.rows.find(x => x.license === license);
+      if (!row) return;
+      const cleanUser = row.user === '--- FREE ---' ? '' : (row.user || '');
+      const expDate = row.expires_at ? row.expires_at.slice(0, 10) : '';
+      const isUnlim = Number(row.max_devices) === 0 || String(row.course).toLowerCase() === 'all' || String(row.license).startsWith('ALL-');
+      const maxDevices = isUnlim ? 0 : (row.max_devices || 1);
+      const isBanned = row.status === 'BANNED';
+      const accPct = row.progress_answered > 0 ? Math.round((row.progress_correct / row.progress_answered) * 100) : 0;
+
+      const allCourseSlugs = Array.from(new Set([
+        ...(state.courses || []).map(c => c.slug),
+        ...((Array.isArray(row.user_courses) ? row.user_courses : []))
+      ])).filter(Boolean);
+      const qCountMap = new Map((state.courses || []).map(c => [c.slug, c]));
+      const initAllCourses = !!row.user_has_all || (!cleanUser && String(row.course || '').toLowerCase() === 'all');
+      const initSelectedSet = new Set(
+        initAllCourses
+          ? allCourseSlugs
+          : (Array.isArray(row.user_courses) && row.user_courses.length
+              ? row.user_courses
+              : (row.user_custom_override ? [] : (String(row.course || '').toLowerCase() !== 'all' ? [String(row.course || '').toLowerCase()] : [])))
+      );
+
+      const courseCheckboxesHtml = allCourseSlugs.length
+        ? allCourseSlugs.map(slug => {
+            const meta = qCountMap.get(slug);
+            const isChecked = initAllCourses || initSelectedSet.has(slug);
+            const qLabel = meta ? `${meta.qCount} Qs` : '';
+            const lockedTag = meta && meta.locked ? '<span class="text-[9px] px-1 rounded bg-rose-950 text-rose-300 border border-rose-800/70">LOCKED</span>' : '';
+            return `
+              <label class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded border border-slate-800 bg-slate-950/80 hover:border-teal-700 cursor-pointer select-none">
+                <span class="flex items-center gap-2 min-w-0">
+                  <input type="checkbox" class="edit-course-cb accent-teal-500" value="${escHtml(slug)}" ${isChecked ? 'checked' : ''}>
+                  <span class="mono text-[11px] text-slate-200 truncate" title="${escHtml(slug)}">${escHtml(slug)}</span>
+                </span>
+                <span class="flex items-center gap-1 shrink-0 text-[10px] text-slate-400 mono">
+                  ${lockedTag}
+                  ${qLabel ? `<span>${qLabel}</span>` : ''}
+                </span>
+              </label>
+            `;
+          }).join('')
+        : '<div class="text-slate-500 text-xs py-2 col-span-full text-center">No courses uploaded in /root/qdata-side yet.</div>';
+
+      openModal(`User & License Details · ${license}`, `
+        <div class="space-y-4">
+          <!-- Top Summary Banner -->
+          <div class="bg-slate-900/90 border border-slate-800 rounded-lg p-3.5 flex flex-wrap items-center justify-between gap-3">
+            <div class="space-y-1">
+              <div class="flex items-center gap-2">
+                <span class="mono font-extrabold text-sm text-teal-300">${escHtml(row.license)}</span>
+                <button onclick="copyText('${row.license}')" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px]">Copy Code</button>
+                ${statusBadgeHtml(row)}
+                ${row.is_online_now === 1 ? '<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-950 text-emerald-300 border border-emerald-800">ONLINE NOW</span>' : ''}
+              </div>
+              <div class="text-xs text-slate-300">
+                Course: <b class="mono text-white">${escHtml(row.course)}</b> ·
+                Devices: <b class="mono text-sky-300">${row.used_devices} / ${isUnlim ? '∞' : row.max_devices}</b> ·
+                Logins: <b class="text-indigo-300">${row.logins}</b> ·
+                Last Online: <b class="mono text-teal-300">${toTehranTime(row.last_online || row.last_login)}</b>
+              </div>
+            </div>
+
+            <!-- Quick Action Buttons -->
+            <div class="flex flex-wrap items-center gap-1.5">
+              ${cleanUser ? `<button type="button" onclick="showUserHistory('${escHtml(cleanUser)}', '${row.license}')" class="px-2.5 py-1.5 rounded bg-indigo-950 hover:bg-indigo-900 text-indigo-300 border border-indigo-800/70 font-semibold">Login &amp; Device Logs</button>` : ''}
+              <button type="button" onclick="quickExtend('${row.license}', 7)" class="px-2.5 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-indigo-300 border border-slate-700">+7d TTL</button>
+              <button type="button" onclick="quickExtend('${row.license}', 30)" class="px-2.5 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-indigo-300 border border-slate-700">+30d TTL</button>
+              ${row.status !== 'UNUSED' ? `<button type="button" onclick="rowAction('reset', '${row.license}', '${row.user}');closeModal()" class="px-2.5 py-1.5 rounded bg-sky-950 hover:bg-sky-900 text-sky-300 border border-sky-800/70">Reset Device Lock</button>` : ''}
+              <button type="button" onclick="rowAction('${isBanned ? 'unban' : 'ban'}', '${row.license}', '${row.user}');closeModal()" class="px-2.5 py-1.5 rounded ${isBanned ? 'bg-emerald-950 text-emerald-300 border-emerald-800' : 'bg-amber-950 text-amber-300 border-amber-800'} border">${isBanned ? 'Unban' : 'Ban'}</button>
+              <button type="button" onclick="rowAction('delete', '${row.license}', '${row.user}');closeModal()" class="px-2.5 py-1.5 rounded bg-rose-950 hover:bg-rose-900 text-rose-300 border border-rose-800/70">Delete</button>
+            </div>
+          </div>
+
+          <!-- Student Profile, Referral & Synced Progress Summary -->
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            <div class="bg-slate-900/70 border border-slate-800 rounded-lg p-2.5">
+              <div class="text-[10px] text-slate-400 uppercase">Personal Referral Code</div>
+              <div class="mono font-bold text-teal-300 text-sm mt-0.5">${escHtml(row.my_referral_code || '-')}</div>
+              <div class="text-[10px] text-slate-400 mt-0.5">Invited Students: <b class="text-white">${row.referred_count || 0}</b></div>
+            </div>
+            <div class="bg-slate-900/70 border border-slate-800 rounded-lg p-2.5">
+              <div class="text-[10px] text-slate-400 uppercase">Used Referral Code</div>
+              <div class="mono font-bold text-amber-300 text-sm mt-0.5">${escHtml(row.referral_code || '-')}</div>
+              <div class="text-[10px] text-slate-400 mt-0.5">Semester: <b class="text-sky-300">${escHtml(row.term || '-')}</b></div>
+            </div>
+            <div class="bg-slate-900/70 border border-slate-800 rounded-lg p-2.5">
+              <div class="text-[10px] text-slate-400 uppercase">Synced Study Progress</div>
+              <div class="font-bold text-emerald-300 text-sm mt-0.5">${row.progress_answered || 0} Answered (${accPct}%)</div>
+              <div class="text-[10px] text-slate-400 mt-0.5">OK: ${row.progress_correct || 0} · Wrong: ${row.progress_wrong || 0}</div>
+            </div>
+            <div class="bg-slate-900/70 border border-slate-800 rounded-lg p-2.5">
+              <div class="text-[10px] text-slate-400 uppercase">Saved &amp; Timed Exams</div>
+              <div class="font-bold text-indigo-300 text-sm mt-0.5">${row.progress_saved || 0} Saved · ${row.progress_exams || 0} Exams</div>
+              <div class="text-[10px] text-slate-400 mt-0.5">Synced: ${toTehranTime(row.progress_synced_at)}</div>
+            </div>
+          </div>
+
+          <!-- Full Edit Form -->
+          <form id="edit-row-form" class="space-y-3 border-t border-slate-800 pt-3">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label class="block text-slate-400 mb-1">University ID (Username)</label>
+                <input id="edit-user" type="text" value="${escHtml(cleanUser)}" placeholder="Leave empty if unused" class="w-full px-3 py-2 rounded bg-slate-900 border border-slate-700 text-white mono">
+              </div>
+              <div>
+                <label class="block text-slate-400 mb-1">Student Full Name</label>
+                <input id="edit-fullname" type="text" value="${escHtml(row.full_name || '')}" placeholder="e.g. Ali Rezaei" class="w-full px-3 py-2 rounded bg-slate-900 border border-slate-700 text-white">
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label class="block text-slate-400 mb-1">Major / Field</label>
+                ${(() => {
+                  const rawMaj = String(row.major || '').trim();
+                  const lowMaj = rawMaj.toLowerCase();
+                  const normMaj = (lowMaj === 'medicine' || lowMaj === 'med' || rawMaj === 'پزشکی')
+                    ? 'Medicine'
+                    : (lowMaj === 'dentistry' || lowMaj === 'dental' || rawMaj === 'دندانپزشکی' || rawMaj === 'دندان پزشکی' || rawMaj === 'دندان‌پزشکی')
+                      ? 'Dentistry'
+                      : rawMaj;
+                  const hasCustomMaj = normMaj && normMaj !== 'Medicine' && normMaj !== 'Dentistry';
+                  return `
+                    <select id="edit-major" class="w-full px-3 py-2 rounded bg-slate-900 border border-slate-700 text-white">
+                      <option value="">-- Not Set --</option>
+                      <option value="Medicine" ${normMaj === 'Medicine' ? 'selected' : ''}>Medicine (پزشکی)</option>
+                      <option value="Dentistry" ${normMaj === 'Dentistry' ? 'selected' : ''}>Dentistry (دندانپزشکی)</option>
+                      ${hasCustomMaj ? `<option value="${escHtml(normMaj)}" selected>${escHtml(normMaj)}</option>` : ''}
+                    </select>
+                  `;
+                })()}
+              </div>
+              <div>
+                <label class="block text-slate-400 mb-1">Semester (Numeric)</label>
+                <input id="edit-term" type="text" inputmode="numeric" oninput="this.value=this.value.replace(/[^0-9]/g,'')" value="${escHtml(String(row.term || '').replace(/[^0-9]/g, ''))}" placeholder="e.g. 5" class="w-full px-3 py-2 rounded bg-slate-900 border border-slate-700 text-white mono">
+              </div>
+              <div>
+                <label class="block text-slate-400 mb-1">Referral Code Used</label>
+                <input id="edit-referral" type="text" value="${escHtml(row.referral_code || '')}" placeholder="Optional" class="w-full px-3 py-2 rounded bg-slate-900 border border-slate-700 text-white mono">
+              </div>
+            </div>
+
+            <div>
+              <label class="block text-slate-400 mb-1">Admin Note</label>
+              <input id="edit-note" type="text" value="${escHtml(row.note || '')}" placeholder="Internal admin note..." class="w-full px-3 py-2 rounded bg-slate-900 border border-slate-700 text-white">
+            </div>
+
+            <div class="bg-slate-900/80 p-3.5 rounded-lg border border-slate-800 space-y-2.5">
+              <div class="flex items-center justify-between">
+                <label class="text-slate-300 font-bold">Password &amp; Security Controls</label>
+                <span class="text-[11px] ${Number(row.has_password) === 1 ? 'text-emerald-400' : 'text-amber-400'} font-semibold">
+                  ${Number(row.has_password) === 1 ? 'Current Status: Password Set ✓' : 'Current Status: No Password Set'}
+                </span>
+              </div>
+              <div class="relative">
+                <input id="edit-newpass" type="password" placeholder="Set / Reset Student Password (leave blank to keep current)..." class="w-full pl-3 pr-10 py-2 rounded bg-slate-950 border border-slate-700 text-white mono">
+                <button type="button" onclick="togglePwInput('edit-newpass', this)" class="pw-eye-btn" title="Show / Hide Password">
+                  <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                </button>
+              </div>
+              <div class="flex flex-wrap gap-4 pt-1">
+                <label class="inline-flex items-center gap-2 text-slate-300 cursor-pointer">
+                  <input id="edit-clearpass" type="checkbox"> Clear password (let student register a new password)
+                </label>
+                <label class="inline-flex items-center gap-2 text-sky-300 cursor-pointer">
+                  <input id="edit-resetcooldown" type="checkbox"> Reset 15-day self-service device lock cooldown
+                </label>
+              </div>
+            </div>
+
+            <div class="bg-slate-900/80 p-3.5 rounded-lg border border-slate-800 space-y-2.5">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <label class="text-slate-300 font-bold">Student Course Access</label>
+                  <span id="edit-courses-summary" class="ml-2 text-[11px] font-semibold ${initAllCourses ? 'text-teal-300' : 'text-sky-300'}"></span>
+                </div>
+                <div class="flex items-center gap-1.5">
+                  <button type="button" id="edit-courses-selall" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px]">Select All</button>
+                  <button type="button" id="edit-courses-clear" class="px-2 py-1 rounded bg-rose-950/70 hover:bg-rose-900 text-rose-200 border border-rose-800/60 text-[11px]">Remove All</button>
+                </div>
+              </div>
+              <label class="flex items-center gap-2 px-2.5 py-2 rounded bg-teal-950/35 border border-teal-800/60 text-teal-200 cursor-pointer text-xs font-semibold">
+                <input id="edit-all-courses" type="checkbox" class="accent-teal-500" ${initAllCourses ? 'checked' : ''}>
+                Grant All Courses (Master / ALL Access — includes all current &amp; future courses)
+              </label>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-44 overflow-y-auto pr-1">
+                ${courseCheckboxesHtml}
+              </div>
+              ${(row.user_licenses_summary && row.user_licenses_summary.length > 1)
+                ? `<div class="text-[10px] text-slate-400">Account Licenses: ${row.user_licenses_summary.map(l => `<span class="mono text-slate-300">${escHtml(l.code)}</span> (${escHtml(l.course)})`).join(' · ')}</div>`
+                : ''}
+            </div>
+
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-slate-400 mb-1">Allowed Devices (0 = Unlimited)</label>
+                <input id="edit-maxdev" type="number" min="0" max="50" value="${maxDevices}" class="w-full px-3 py-2 rounded bg-slate-900 border border-slate-700 text-white mono">
+              </div>
+              <div>
+                <label class="block text-slate-400 mb-1">Expiration Date (Blank = Lifetime)</label>
+                <input id="edit-exp" type="date" value="${expDate}" class="w-full px-3 py-2 rounded bg-slate-900 border border-slate-700 text-white mono">
+              </div>
+            </div>
+            <div id="edit-row-err" class="hidden bg-rose-950/90 border border-rose-700 text-rose-200 px-3 py-2 rounded text-xs font-semibold"></div>
+            <div class="flex justify-end gap-2 pt-2">
+              <button type="button" onclick="closeModal()" class="px-4 py-2 rounded bg-slate-800 text-slate-300">Close</button>
+              <button type="submit" id="edit-row-save-btn" class="px-4 py-2 rounded bg-teal-600 hover:bg-teal-500 text-white font-bold">Save All Changes</button>
+            </div>
+          </form>
+        </div>
+      `);
+
+      const allCoursesCb = document.getElementById('edit-all-courses');
+      const courseCbs = Array.from(document.querySelectorAll('.edit-course-cb'));
+      const summaryEl = document.getElementById('edit-courses-summary');
+
+      function refreshCourseSummary() {
+        const checkedCount = courseCbs.filter(c => c.checked).length;
+        if (!summaryEl) return;
+        if (allCoursesCb && allCoursesCb.checked) {
+          summaryEl.textContent = 'All Courses (Master)';
+          summaryEl.className = 'ml-2 text-[11px] font-semibold text-teal-300';
+        } else if (checkedCount === 0) {
+          summaryEl.textContent = '0 Courses (No Course Access)';
+          summaryEl.className = 'ml-2 text-[11px] font-semibold text-rose-400';
+        } else {
+          summaryEl.textContent = `${checkedCount} of ${courseCbs.length} Course(s) Selected`;
+          summaryEl.className = 'ml-2 text-[11px] font-semibold text-sky-300';
+        }
+      }
+      refreshCourseSummary();
+
+      if (allCoursesCb) {
+        allCoursesCb.onchange = () => {
+          if (allCoursesCb.checked) {
+            courseCbs.forEach(c => { c.checked = true; });
+          }
+          refreshCourseSummary();
+        };
+      }
+      courseCbs.forEach(cb => {
+        cb.onchange = () => {
+          if (!cb.checked && allCoursesCb && allCoursesCb.checked) {
+            allCoursesCb.checked = false;
+          }
+          refreshCourseSummary();
+        };
+      });
+      const selAllBtn = document.getElementById('edit-courses-selall');
+      if (selAllBtn) {
+        selAllBtn.onclick = () => {
+          courseCbs.forEach(c => { c.checked = true; });
+          refreshCourseSummary();
+        };
+      }
+      const clearAllBtn = document.getElementById('edit-courses-clear');
+      if (clearAllBtn) {
+        clearAllBtn.onclick = () => {
+          if (allCoursesCb) allCoursesCb.checked = false;
+          courseCbs.forEach(c => { c.checked = false; });
+          refreshCourseSummary();
+        };
+      }
+
+      document.getElementById('edit-row-form').onsubmit = async (e) => {
+        e.preventDefault();
+        const errBox = document.getElementById('edit-row-err');
+        const saveBtn = document.getElementById('edit-row-save-btn');
+        if (errBox) {
+          errBox.classList.add('hidden');
+          errBox.textContent = '';
+        }
+        const newUser = document.getElementById('edit-user').value.trim();
+        const fullName = document.getElementById('edit-fullname').value.trim();
+        const major = document.getElementById('edit-major').value.trim();
+        const term = document.getElementById('edit-term').value.replace(/[^0-9]/g, '').trim();
+        const referralCode = document.getElementById('edit-referral').value.trim();
+        const newNote = document.getElementById('edit-note').value.trim();
+        const rawNewPw = document.getElementById('edit-newpass').value;
+        const newPassword = String(rawNewPw || '')
+          .replace(/[\u200B-\u200F\uFEFF]/g, '')
+          .replace(/[\uFF01-\uFF5E]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0))
+          .replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d))
+          .replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d))
+          .trim();
+        const clearPassword = document.getElementById('edit-clearpass').checked;
+        const resetDeviceCooldown = document.getElementById('edit-resetcooldown').checked;
+        const maxDev = Number(document.getElementById('edit-maxdev').value);
+        const expVal = document.getElementById('edit-exp').value;
+        const fullExp = expVal ? expVal + ' 23:59:59' : null;
+        const grantAllCourses = !!(allCoursesCb && allCoursesCb.checked);
+        const selectedCourses = courseCbs.filter(c => c.checked).map(c => c.value);
+
+        if (saveBtn) {
+          saveBtn.disabled = true;
+          saveBtn.textContent = 'Saving...';
+        }
+        try {
+          await api('/admin/ui-action', {
+            method: 'POST',
+            body: JSON.stringify({
+              action: 'edit_row',
+              license,
+              user: cleanUser,
+              newUser,
+              note: newNote,
+              fullName,
+              major,
+              term,
+              referralCode,
+              newPassword,
+              clearPassword,
+              resetDeviceCooldown,
+              grantAllCourses,
+              selectedCourses,
+              expiresAt: fullExp,
+              maxDevices: maxDev
+            })
+          });
+          await loadDashboard(true);
+          closeModal();
+          showToast('Saved user & license settings!');
+        } catch (err) {
+          const msg = (err && err.message) ? err.message : 'Failed to save changes.';
+          if (errBox) {
+            errBox.textContent = msg;
+            errBox.classList.remove('hidden');
+          }
+          showToast(msg);
+          if (saveBtn) {
+            saveBtn.disabled = false;
+            saveBtn.textContent = 'Save All Changes';
+          }
+        }
+      };
+    }
+
+    function openEditModal(license) {
+      openMoreModal(license);
+    }
+
+    async function showUserHistory(username, license) {
+      const data = await api(`/admin/ui-user-history?username=${encodeURIComponent(username)}&license=${encodeURIComponent(license)}`);
+      const profile = (data.users || []).find(u => u.full_name || u.major || u.term || u.referral_code || u.my_referral_code) || null;
+      const profileHtml = profile ? `
+        <div class="bg-slate-900/90 p-3 rounded border border-teal-800/60 grid grid-cols-2 sm:grid-cols-5 gap-2">
+          <div><span class="text-slate-400 block text-[10px]">FULL NAME</span><b class="text-white">${escHtml(profile.full_name || '-')}</b></div>
+          <div><span class="text-slate-400 block text-[10px]">MAJOR</span><b class="text-teal-300">${escHtml(profile.major || '-')}</b></div>
+          <div><span class="text-slate-400 block text-[10px]">SEMESTER</span><b class="text-sky-300">${escHtml(profile.term || '-')}</b></div>
+          <div><span class="text-slate-400 block text-[10px]">MY REF CODE</span><b class="text-teal-300 mono">${escHtml(profile.my_referral_code || '-')}</b></div>
+          <div><span class="text-slate-400 block text-[10px]">USED REF CODE</span><b class="text-amber-300 mono">${escHtml(profile.referral_code || '-')}</b></div>
+        </div>
+      ` : '';
+      const uRows = (data.users || []).map(u => `
+        <div class="bg-slate-900 p-2.5 rounded border border-slate-800 flex flex-wrap justify-between gap-2">
+          <span>Course: <b class="text-teal-300 mono">${escHtml(u.course)}</b></span>
+          <span>Registered Devices: <b class="mono text-sky-300">${ JSON.parse(u.devices || '[]').length }</b></span>
+          <span>Last Self-Reset: <b class="mono text-amber-300">${toTehranTime(u.last_device_reset)}</b></span>
+          <span>Last Seen: <b class="mono">${toTehranTime(u.last_seen)}</b></span>
+        </div>
+      `).join('') || '<div class="text-slate-500">No active course sessions yet.</div>';
+
+      const lRows = (data.logs || []).map(l => `
+        <tr class="${String(l.ip).includes('BLOCKED') ? 'text-rose-400 bg-rose-950/20' : 'text-slate-300'} border-b border-slate-800/60">
+          <td class="py-1.5 px-2 mono">${toTehranTime(l.logged_at)}</td>
+          <td class="py-1.5 px-2 mono">${escHtml(l.course)}</td>
+          <td class="py-1.5 px-2 text-sky-300">${escHtml(l.user_agent || '-')}</td>
+          <td class="py-1.5 px-2 mono">${escHtml(l.ip)}</td>
+        </tr>
+      `).join('') || '<tr><td colspan="4" class="py-2 text-slate-500">No login logs recorded.</td></tr>';
+
+      openModal(`Activity History · ${username} (${license})`, `
+        <div class="space-y-2">
+          <div class="flex justify-between items-center">
+            <span class="font-bold text-slate-300">Student Profile &amp; Enrolled Courses:</span>
+            <button onclick="openMoreModal('${license}')" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-teal-300 text-xs">← Back to User Details</button>
+          </div>
+          ${profileHtml}
+          ${uRows}
+          <div class="font-bold text-slate-300 pt-2">Login &amp; Device History:</div>
+          <div class="max-h-64 overflow-y-auto">
+            <table class="w-full text-left border-collapse">
+              <thead><tr class="border-b border-slate-700 text-slate-400"><th class="py-1 px-2">Time</th><th class="py-1 px-2">Course</th><th class="py-1 px-2">OS / Browser</th><th class="py-1 px-2">IP</th></tr></thead>
+              <tbody>${lRows}</tbody>
+            </table>
+          </div>
+        </div>
+      `);
+    }
+
+    function openBackupsModal() {
+      const bRows = state.backups.map(b => `
+        <div class="flex items-center justify-between bg-slate-900 px-3 py-2 rounded border border-slate-800">
+          <div>
+            <span class="mono font-bold text-slate-200">${b.name}</span>
+            <span class="ml-2 text-slate-400">${b.sizeKb} KB</span>
+          </div>
+          <button onclick="restoreBackup('${b.name}')" class="px-2.5 py-1 rounded bg-amber-950/80 hover:bg-amber-900 text-amber-300 border border-amber-800/60 font-semibold">Restore</button>
+        </div>
+      `).join('') || '<div class="text-slate-500">No snapshots in /root/qnq-side-server/backups yet.</div>';
+
+      openModal('💾 Database Backups &amp; One-Click Restore', `
+        <div class="space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-900/60 p-3 rounded-lg border border-slate-800">
+            <div>
+              <div class="font-bold text-white">Create or Download Live Snapshot</div>
+              <div class="text-slate-400">Safe online SQLite VACUUM snapshot without stopping active users.</div>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button onclick="createBackupNow()" class="px-3 py-1.5 rounded bg-teal-600 hover:bg-teal-500 text-white font-bold">+ Save Snapshot on Server</button>
+              <a href="/admin/ui-backup-db" class="px-3 py-1.5 rounded bg-indigo-600 hover:bg-indigo-500 text-white font-bold">⬇ Download .sqlite</a>
+              <label class="cursor-pointer px-3 py-1.5 rounded bg-amber-600 hover:bg-amber-500 text-slate-950 font-bold">
+                ⬆ Import .sqlite
+                <input id="db-import-file" type="file" accept=".sqlite,.db,application/x-sqlite3" class="hidden" onchange="importDbFile(this)">
+              </label>
+            </div>
+          </div>
+          <div class="font-bold text-slate-300">Server Snapshots (/root/qnq-side-server/backups):</div>
+          <div class="space-y-1.5 max-h-72 overflow-y-auto">${bRows}</div>
+        </div>
+      `);
+    }
+
+    async function createBackupNow() {
+      const res = await api('/admin/ui-create-backup-now', { method: 'POST' });
+      showToast('Created snapshot: ' + res.name);
+      await loadDashboard();
+      openBackupsModal();
+    }
+
+    async function restoreBackup(name) {
+      if (!confirm(`Restore database to [${name}]? A safety backup of the current DB will be saved first.`)) return;
+      await api('/admin/ui-restore-backup', {
+        method: 'POST',
+        body: JSON.stringify({ name })
+      });
+      closeModal();
+      showToast('Database restored! Reloading...');
+      setTimeout(() => loadDashboard(), 1200);
+    }
+
+    async function importDbFile(input) {
+      const file = input.files && input.files[0];
+      if (!file) return;
+      if (!/\.(sqlite|db)$/i.test(file.name)) {
+        input.value = '';
+        return alert('Please choose a valid .sqlite database file.');
+      }
+      if (!confirm(`Import "${file.name}" (${Math.round(file.size / 1024)} KB) and replace the active database?\nA safety snapshot of the current database will be saved automatically first.`)) {
+        input.value = '';
+        return;
+      }
+      try {
+        const buf = await file.arrayBuffer();
+        const bytes = new Uint8Array(buf);
+        let binary = '';
+        const chunk = 0x8000;
+        for (let i = 0; i < bytes.length; i += chunk) {
+          binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+        }
+        const base64 = btoa(binary);
+        const res = await api('/admin/ui-import-db', {
+          method: 'POST',
+          body: JSON.stringify({ filename: file.name, base64 })
+        });
+        input.value = '';
+        if (res && res.error) {
+          return alert('Import failed: ' + res.error);
+        }
+        closeModal();
+        showToast('Database imported! Restarting server & reloading...');
+        setTimeout(() => loadDashboard(), 1500);
+      } catch (e) {
+        input.value = '';
+        alert('Import error: ' + (e && e.message ? e.message : 'Unknown error'));
+      }
+    }
+
+    async function openPm2LogsModal() {
+      const data = await api('/admin/ui-pm2-logs');
+      openModal('🖥️ Live PM2 Server Logs', `
+        <div class="space-y-3">
+          <div>
+            <div class="font-bold text-teal-400 mb-1">Standard Output (qnq-side-server-out.log):</div>
+            <pre class="bg-slate-950 p-3 rounded border border-slate-800 mono text-[11px] text-slate-300 max-h-52 overflow-y-auto whitespace-pre-wrap">${(data.outLog || 'Empty').replace(/</g, '&lt;')}</pre>
+          </div>
+          <div>
+            <div class="font-bold text-rose-400 mb-1">Error Log (qnq-side-server-error.log):</div>
+            <pre class="bg-slate-950 p-3 rounded border border-slate-800 mono text-[11px] text-rose-300 max-h-40 overflow-y-auto whitespace-pre-wrap">${(data.errLog || 'No errors').replace(/</g, '&lt;')}</pre>
+          </div>
+        </div>
+      `);
+    }
+
+    async function openCourseEditor(slug) {
+      const data = await api(`/admin/ui-course-raw?slug=${encodeURIComponent(slug)}`);
+      openModal(`Question Bank Editor · ${slug}.js`, `
+        <div class="space-y-3">
+          <p class="text-slate-400">Directly inspect or edit <code class="text-teal-300">${slug}.js</code>. Syntax is verified before saving.</p>
+          <textarea id="course-raw-editor" class="w-full h-96 p-3 rounded bg-slate-950 border border-slate-700 text-slate-200 mono text-xs focus:outline-none focus:border-teal-500"></textarea>
+          <div class="flex justify-end gap-2">
+            <button onclick="closeModal()" class="px-4 py-2 rounded bg-slate-800 text-slate-300">Cancel</button>
+            <button onclick="saveCourseEditor('${slug}')" class="px-4 py-2 rounded bg-teal-600 hover:bg-teal-500 text-white font-bold">Validate &amp; Save File</button>
+          </div>
+        </div>
+      `);
+      document.getElementById('course-raw-editor').value = data.content || '';
+    }
+
+    async function saveCourseEditor(slug) {
+      const content = document.getElementById('course-raw-editor').value;
+      const res = await api('/admin/ui-upload-course', {
+        method: 'POST',
+        body: JSON.stringify({ filename: slug + '.js', content })
+      });
+      if (res.error) return alert(res.error);
+      closeModal();
+      showToast(`Saved ${slug}.js (${res.qCount} questions)!`);
+      loadDashboard();
+    }
+
+    function renderLogs() {
+      const tbody = document.getElementById('logs-tbody');
+      tbody.innerHTML = state.logs.map(l => {
+        const isBlocked = String(l.ip || '').includes('BLOCKED');
+        return `
+          <tr class="${isBlocked ? 'bg-rose-950/25 text-rose-300' : 'text-slate-300'}">
+            <td class="py-1.5 px-3 text-slate-400">${toTehranTime(l.logged_at)}</td>
+            <td class="py-1.5 px-3 font-bold">${escHtml(l.username)}</td>
+            <td class="py-1.5 px-3">${escHtml(l.course)}</td>
+            <td class="py-1.5 px-3 text-sky-300">${escHtml(l.user_agent || '-')}</td>
+            <td class="py-1.5 px-3">${escHtml(l.ip)}</td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    async function generateLicenses() {
+      const course = document.getElementById('gen-course').value;
+      const count = Number(document.getElementById('gen-count').value) || 1;
+      const days = Number(document.getElementById('gen-days').value) || 0;
+      const maxDevices = course === 'ALL' ? 0 : Number(document.getElementById('gen-devices').value);
+      const username = document.getElementById('gen-user').value.trim();
+      const note = document.getElementById('gen-note').value.trim();
+
+      const data = await api('/admin/ui-generate', {
+        method: 'POST',
+        body: JSON.stringify({ course, count, days, maxDevices, username, note })
+      });
+      state.lastGenerated = data.licenses || [];
+      document.getElementById('gen-result-box').classList.remove('hidden');
+      document.getElementById('gen-list').innerHTML = state.lastGenerated.map(c =>
+        `<div class="flex justify-between items-center bg-slate-900 px-2.5 py-1 rounded">
+          <span class="text-teal-300">${c}</span>
+          <button onclick="copyText('${c}')" class="text-slate-400 hover:text-white">Copy</button>
+        </div>`
+      ).join('');
+      document.getElementById('gen-user').value = '';
+      document.getElementById('gen-note').value = '';
+      document.getElementById('gen-count').value = '1';
+      showToast(`Generated ${state.lastGenerated.length} license(s)!`);
+      loadDashboard();
+    }
+
+    function copyText(txt) {
+      navigator.clipboard.writeText(txt);
+      showToast(`Copied: ${txt}`);
+    }
+
+    function copyAllGenerated() {
+      if (!state.lastGenerated.length) return;
+      navigator.clipboard.writeText(state.lastGenerated.join('\n'));
+      showToast(`Copied all ${state.lastGenerated.length} codes!`);
+    }
+
+    async function rowAction(action, license, user) {
+      if (action === 'delete' && !confirm(`Permanently delete license [${license}]?`)) return;
+      await api('/admin/ui-action', {
+        method: 'POST',
+        body: JSON.stringify({ action, license, user })
+      });
+      showToast(`Action [${action}] completed`);
+      loadDashboard();
+    }
+
+    async function cleanupUnused() {
+      if (!confirm('Delete ALL unused licenses from database?')) return;
+      const res = await api('/admin/ui-action', {
+        method: 'POST',
+        body: JSON.stringify({ action: 'purge_unused' })
+      });
+      showToast(`Purged ${res.deleted || 0} unused licenses`);
+      loadDashboard();
+    }
+
+    async function clearOldLogs() {
+      if (!confirm('Delete login logs older than 30 days?')) return;
+      const res = await api('/admin/ui-action', {
+        method: 'POST',
+        body: JSON.stringify({ action: 'clear_old_logs', days: 30 })
+      });
+      showToast(`Cleared ${res.deleted || 0} old log entries`);
+      loadDashboard();
+    }
+
+    async function saveLoginBanner() {
+      const text = document.getElementById('login-banner-input').value.trim();
+      await api('/admin/ui-action', {
+        method: 'POST',
+        body: JSON.stringify({ action: 'set_login_banner', text })
+      });
+      showToast(text ? 'Red pre-login bottom banner published!' : 'Red pre-login banner cleared.');
+    }
+
+    async function saveBroadcast() {
+      const text = document.getElementById('broadcast-input').value.trim();
+      await api('/admin/ui-action', {
+        method: 'POST',
+        body: JSON.stringify({ action: 'set_broadcast', text })
+      });
+      showToast(text ? 'Live banner published to all students!' : 'Live banner cleared.');
+    }
+
+    function exportCsv() {
+      const rows = getFilteredRows();
+      const headers = ['License', 'University_ID', 'Full_Name', 'Major', 'Semester', 'My_Referral_Code', 'Referred_Count', 'Used_Referral_Code', 'Has_Password', 'Note', 'Course', 'Progress_Answered', 'Progress_Correct', 'Used_Devices', 'Max_Devices', 'Logins', 'Last_Login_Tehran', 'Last_Online_Tehran', 'Status', 'Expires_At'];
+      const csv = [
+        headers.join(','),
+        ...rows.map(r => [
+          r.license,
+          r.user,
+          `"${String(r.full_name || '').replace(/"/g, '""')}"`,
+          `"${String(r.major || '').replace(/"/g, '""')}"`,
+          `"${String(r.term || '').replace(/"/g, '""')}"`,
+          `"${String(r.my_referral_code || '').replace(/"/g, '""')}"`,
+          r.referred_count || 0,
+          `"${String(r.referral_code || '').replace(/"/g, '""')}"`,
+          Number(r.has_password) === 1 ? 'YES' : 'NO',
+          `"${String(r.note || '').replace(/"/g, '""')}"`,
+          r.course,
+          r.progress_answered || 0,
+          r.progress_correct || 0,
+          r.used_devices,
+          r.max_devices === 0 ? 'Unlimited' : r.max_devices,
+          r.logins,
+          toTehranTime(r.last_login),
+          toTehranTime(r.last_online),
+          r.status,
+          r.expires_at || ''
+        ].join(','))
+      ].join('\n');
+
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `medical_qnq_users_${new Date().toISOString().slice(0,10)}.csv`;
+      a.click();
+    }
+
+    async function uploadCourseFile(input) {
+      const file = input.files[0];
+      if (!file) return;
+      const content = await file.text();
+      const res = await api('/admin/ui-upload-course', {
+        method: 'POST',
+        body: JSON.stringify({ filename: file.name, content })
+      });
+      input.value = '';
+      if (res.error) return alert(res.error);
+      state.courseInitialized = false;
+      showToast(`Uploaded ${res.filename} (${res.qCount} questions)`);
+      loadDashboard();
+    }
+
+    async function deleteCourseFile(slug) {
+      if (!confirm(`Delete ${slug}.js from /root/qdata-side?`)) return;
+      await api('/admin/ui-delete-course', {
+        method: 'POST',
+        body: JSON.stringify({ slug })
+      });
+      showToast(`Deleted ${slug}.js`);
+      loadDashboard();
+    }
+
+    loadDashboard();
+  </script>
+</body>
+</html>

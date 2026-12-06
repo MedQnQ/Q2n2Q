@@ -1,0 +1,11 @@
+node_modules/
+.next/
+.next-dev/
+.next-prod/
+backend/
+qdata/
+*.md
+vite.config.*
+bun.lock
+.aistudio/
+sync.ps1
