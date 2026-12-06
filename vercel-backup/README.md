@@ -1,15 +1,17 @@
 # Medical QnQ — Vercel Backup Frontend
 
-This directory is a standalone **Vercel Backup Frontend** connected to your main Ubuntu server backend. If the frontend on your main server ever goes down, students (and optionally administrators via the secret Control Panel path) can seamlessly use your Vercel backup URL.
+This directory is a standalone **Vercel Backup Frontend** connected to your main Ubuntu server backend. It works cleanly whether you run your server **without Nginx / without a domain (Direct Test Mode)** or behind **Nginx**.
 
-## Multi-App Server Coexistence
+## Supported Main Server Modes
 
-If your Ubuntu server already runs other projects (for example on port `4000` behind Nginx), `scripts/install-server.sh` never deletes `/etc/nginx/sites-enabled/default` or modifies existing sites. Both safe Nginx modes work identically with Vercel Backup:
+Ports `4000` and `4100` (the entire `4000–4199` range and any other listening services) are automatically protected by `scripts/install-server.sh`, and Medical QnQ defaults to ports `5000` (Frontend) and `6000` (Backend). Copy the exact `UBUNTU_BACKEND_URL` printed by `qnq-secrets`:
 
-- **Dedicated Domain / Subdomain mode** (`qnq.yourdomain.com`):
-  `UBUNTU_BACKEND_URL=https://qnq.yourdomain.com/backend-api`
-- **Dedicated Port mode** (e.g. `:8080`, leaving ports `80`, `443`, and `4000` 100% untouched):
+- **Direct Mode (No Nginx, No Domain — great for testing)**:
+  `UBUNTU_BACKEND_URL=http://YOUR_SERVER_IP:6000`
+- **Nginx Dedicated Port Mode** (e.g. `:8080`):
   `UBUNTU_BACKEND_URL=http://YOUR_SERVER_IP:8080/backend-api`
+- **Nginx Dedicated Domain + HTTPS Mode**:
+  `UBUNTU_BACKEND_URL=https://qnq.yourdomain.com/backend-api`
 
 ## Vercel Project Setup (One-Time)
 
@@ -18,11 +20,11 @@ If your Ubuntu server already runs other projects (for example on port `4000` be
    ```
    vercel-backup
    ```
-3. In **Project Settings → Environment Variables**, add the exact values printed by `qnq-secrets` on your Ubuntu server:
+3. In **Project Settings → Environment Variables**, add the values printed by `qnq-secrets`:
    - `UBUNTU_BACKEND_URL` = `<value from qnq-secrets>`
    - `VERCEL_PROXY_SECRET` = `<exact value from qnq-secrets>`
    - `ADMIN_PATH` *(optional)* = `<exact random path from qnq-secrets, e.g. /cp-a9f3c7e2b1d4>`
-     - When `ADMIN_PATH` is set, visiting `https://your-backup.vercel.app/<ADMIN_PATH>` opens the same minimalist HTML Control Panel connected to your main server.
+     - When `ADMIN_PATH` is set, visiting `https://your-backup.vercel.app/<ADMIN_PATH>` opens the minimalist HTML Control Panel connected to your main server.
      - `/admin` and `/admin-panel` always return `404`.
      - If you omit `ADMIN_PATH`, the Control Panel is completely disabled on Vercel.
 

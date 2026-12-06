@@ -59,7 +59,7 @@ export function getBackendBaseUrl(env: RuntimeEnvLike = process.env): string {
   if (explicit) return explicit;
 
   if (isSingleServerMode(env)) {
-    const port = String(env.BACKEND_PORT || '4100').trim() || '4100';
+    const port = String(env.BACKEND_PORT || '6000').trim() || '6000';
     return `http://127.0.0.1:${port}`;
   }
 

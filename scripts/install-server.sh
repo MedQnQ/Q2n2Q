@@ -4,24 +4,27 @@ set -euo pipefail
 # ==============================================================================
 # Medical QnQ — Multi-App-Safe Interactive Single-Server Installer (Ubuntu/Debian)
 #
-# Designed to coexist safely on servers that ALREADY run other projects
-# (e.g. Node/Vercel-proxied backends on port 4000 and existing Nginx configs):
-#   • NEVER deletes /etc/nginx/sites-enabled/default or touches existing sites
-#   • Live TCP port scan prevents collisions with port 4000 or any active service
-#   • Supports 3 safe Nginx modes:
-#       1) Dedicated Domain / Subdomain (isolated vhost, never default_server)
-#       2) Dedicated Port (e.g. :8080 — leaves ports 80 & 443 100% untouched)
-#       3) Skip Nginx (PM2 only — prints manual Nginx snippet)
-#   • Atomic `nginx -t` check with automatic rollback + graceful `reload`
+# Built for servers that already run other projects (e.g. ports 4000 & 4100)
+# AND supports running completely WITHOUT Nginx and WITHOUT a domain (test mode):
+#   • Optional Nginx: choose whether to install/configure Nginx or skip it completely
+#   • Zero-Nginx Direct Mode: runs directly on free public ports (5000 / 6000, no domain needed),
+#     works out-of-the-box with Student Portal, Secret Control Panel & Vercel Backup!
+#   • Live TCP port scanner protects ports 4000, 4100 (entire 4000-4199 range) & every active port
+#   • If Nginx IS enabled: never deletes 'default' or touches existing sites,
+#     validates with `nginx -t` + automatic rollback & graceful `reload`
 #   • Custom-or-random secret Control Panel path (ADMIN_PATH) & all passwords
 #
 # Quick 1-Line Install:
-#   curl -fsSL https://raw.githubusercontent.com/<USER>/<REPO>/main/scripts/install-server.sh \
-#     | sudo bash -s -- https://github.com/<USER>/<REPO>.git
+#   curl -fsSL https://raw.githubusercontent.com/MedQnQ/Q2n2Q/main/scripts/install-server.sh | sudo bash
 #
-# Non-Interactive / Automated Install:
-#   QNQ_NON_INTERACTIVE=1 QNQ_NGINX_MODE=port QNQ_NGINX_PORT=8080 \
-#     sudo -E bash scripts/install-server.sh https://github.com/<USER>/<REPO>.git
+# Non-Interactive Examples:
+#   # Direct mode (NO Nginx, NO domain — ideal for testing):
+#   curl -fsSL https://raw.githubusercontent.com/MedQnQ/Q2n2Q/main/scripts/install-server.sh \
+#     | sudo QNQ_NON_INTERACTIVE=1 QNQ_NGINX_MODE=none bash
+#
+#   # With Nginx + Dedicated Domain:
+#   curl -fsSL https://raw.githubusercontent.com/MedQnQ/Q2n2Q/main/scripts/install-server.sh \
+#     | sudo QNQ_NON_INTERACTIVE=1 QNQ_NGINX_MODE=domain QNQ_DOMAIN=qnq.example.com bash
 # ==============================================================================
 
 # ---------- Styled Terminal Output ----------
@@ -42,7 +45,7 @@ print_banner() {
   echo ""
   echo "${C_TEAL}${C_BOLD}┌──────────────────────────────────────────────────────────────────────┐${C_RESET}"
   echo "${C_TEAL}${C_BOLD}│  Medical QnQ · Multi-App-Safe Single-Server Installer               │${C_RESET}"
-  echo "${C_TEAL}${C_BOLD}│  Isolated Ports • Zero-Destruction Nginx • Secret Control Panel     │${C_RESET}"
+  echo "${C_TEAL}${C_BOLD}│  Optional Nginx • No-Domain Mode • Ports 4000 & 4100 Protected      │${C_RESET}"
   echo "${C_TEAL}${C_BOLD}└──────────────────────────────────────────────────────────────────────┘${C_RESET}"
   echo ""
 }
@@ -73,7 +76,6 @@ if [ "$NON_INTERACTIVE" != "1" ]; then
   fi
 fi
 
-# Parse CLI flags / positional args
 ARG_REPO=""
 ARG_DOMAIN=""
 ARG_BRANCH=""
@@ -121,9 +123,7 @@ prompt_input() {
     read -r -p "$prompt_str" val < /dev/tty || true
   fi
 
-  if [ -z "$val" ]; then
-    val="$default_val"
-  fi
+  [ -z "$val" ] && val="$default_val"
   printf -v "$out_var" '%s' "$val"
 }
 
@@ -187,6 +187,17 @@ prompt_yes_no() {
 }
 
 # ---------- Port & Existing Server Inspection Helpers ----------
+is_protected_port() {
+  local port="$1"
+  case "$port" in
+    4000|4001|4100) return 0 ;;
+  esac
+  if printf '%s' "$port" | grep -Eq '^[0-9]+$' && [ "$port" -ge 4000 ] && [ "$port" -le 4199 ]; then
+    return 0
+  fi
+  return 1
+}
+
 is_port_listening() {
   local port="$1"
   if command -v ss >/dev/null 2>&1; then
@@ -213,7 +224,7 @@ find_next_free_port() {
   local skip_port="${2:-0}"
   local p="$start_port"
   while [ "$p" -lt 65000 ]; do
-    if [ "$p" != "$skip_port" ] && [ "$p" != "4000" ] && ! is_port_listening "$p"; then
+    if [ "$p" != "$skip_port" ] && ! is_protected_port "$p" && ! is_port_listening "$p"; then
       echo "$p"
       return 0
     fi
@@ -259,9 +270,7 @@ domain_used_by_other_nginx_site() {
     [ "$base" = "medical-qnq.conf" ] && continue
     files+=("$f")
   done
-  if [ "${#files[@]}" -eq 0 ]; then
-    return 1
-  fi
+  [ "${#files[@]}" -eq 0 ] && return 1
   grep -Eqs "server_name[^;]*[[:space:]]${dom}([[:space:]]|;)" "${files[@]}" 2>/dev/null
 }
 
@@ -269,8 +278,8 @@ validate_admin_path() {
   local raw="$1"
   local clean
   clean="$(printf '%s' "$raw" | sed 's:^/*::; s:/*$::')"
-  if [ -z "$clean" ]; then return 1; fi
-  if ! printf '%s' "$clean" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9_-]{3,63}$'; then return 1; fi
+  [ -z "$clean" ] && return 1
+  printf '%s' "$clean" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9_-]{3,63}$' || return 1
   local low
   low="$(printf '%s' "$clean" | tr '[:upper:]' '[:lower:]')"
   case "$low" in
@@ -300,19 +309,26 @@ generate_hex_secret() {
 # ---------- Pre-Flight Server Environment Scan ----------
 print_banner
 
-EXISTING_SITES="$(detect_existing_nginx_sites || true)"
-HAS_EXISTING_NGINX=0
-if [ -n "$EXISTING_SITES" ]; then
-  HAS_EXISTING_NGINX=1
-  echo "${C_AMBER}${C_BOLD}  Existing Nginx Sites Detected (Protected — Will NOT Be Modified):${C_RESET}"
-  while IFS= read -r s; do
-    [ -n "$s" ] && info "Active Nginx config: ${C_CYAN}${s}${C_RESET}"
-  done <<< "$EXISTING_SITES"
-  ok "Medical QnQ will NEVER delete 'default' or overwrite any existing site."
-  echo ""
+NGINX_INSTALLED=0
+if command -v nginx >/dev/null 2>&1; then
+  NGINX_INSTALLED=1
 fi
 
-# Suggest guaranteed-free internal ports (never colliding with 4000 or active services)
+EXISTING_SITES="$(detect_existing_nginx_sites || true)"
+HAS_EXISTING_NGINX=0
+[ -n "$EXISTING_SITES" ] && HAS_EXISTING_NGINX=1
+
+echo "${C_BOLD}  Server Status Check:${C_RESET}"
+if [ "$NGINX_INSTALLED" -eq 1 ]; then
+  info "Nginx: ${C_CYAN}Installed${C_RESET}$([ "$HAS_EXISTING_NGINX" -eq 1 ] && echo ' (existing sites detected & protected)' || echo '')"
+else
+  info "Nginx: ${C_GREEN}Not installed${C_RESET} (you can keep it uninstalled and run directly on ports)"
+fi
+is_port_listening 4000 && info "Port 4000: ${C_AMBER}Active (protected — will NOT be touched)${C_RESET}" || info "Port 4000: ${C_DIM}Protected${C_RESET}"
+is_port_listening 4100 && info "Port 4100: ${C_AMBER}Active (protected — will NOT be touched)${C_RESET}" || info "Port 4100: ${C_DIM}Protected${C_RESET}"
+echo ""
+
+# Auto-detect guaranteed-free ports far from 4000/4100 (defaults: 5000 Frontend, 6000 Backend)
 APP_DIR="${QNQ_APP_DIR:-/opt/medical-qnq}"
 ENV_FILE="$APP_DIR/.env"
 EXISTING_FRONT_PORT=""
@@ -322,142 +338,151 @@ if [ -f "$ENV_FILE" ]; then
   EXISTING_FRONT_PORT="$(grep -E '^FRONTEND_PORT=' "$ENV_FILE" | head -n1 | cut -d= -f2- | tr -d '[:space:]' || true)"
   EXISTING_BACK_PORT="$(grep -E '^BACKEND_PORT=' "$ENV_FILE" | head -n1 | cut -d= -f2- | tr -d '[:space:]' || true)"
   EXISTING_NGINX_PORT="$(grep -E '^NGINX_PORT=' "$ENV_FILE" | head -n1 | cut -d= -f2- | tr -d '[:space:]' || true)"
+  if is_protected_port "$EXISTING_FRONT_PORT"; then EXISTING_FRONT_PORT=""; fi
+  if is_protected_port "$EXISTING_BACK_PORT"; then EXISTING_BACK_PORT=""; fi
 fi
 
 if [ -n "${QNQ_FRONTEND_PORT:-}" ]; then
   SUGGESTED_FRONTEND_PORT="$QNQ_FRONTEND_PORT"
 elif [ -n "$EXISTING_FRONT_PORT" ]; then
   SUGGESTED_FRONTEND_PORT="$EXISTING_FRONT_PORT"
-elif ! is_port_listening 3000; then
-  SUGGESTED_FRONTEND_PORT=3000
+elif ! is_port_listening 5000; then
+  SUGGESTED_FRONTEND_PORT=5000
 else
-  SUGGESTED_FRONTEND_PORT="$(find_next_free_port 3100)"
+  SUGGESTED_FRONTEND_PORT="$(find_next_free_port 5001)"
 fi
 
 if [ -n "${QNQ_BACKEND_PORT:-}" ]; then
   SUGGESTED_BACKEND_PORT="$QNQ_BACKEND_PORT"
 elif [ -n "$EXISTING_BACK_PORT" ]; then
   SUGGESTED_BACKEND_PORT="$EXISTING_BACK_PORT"
-elif ! is_port_listening 4100; then
-  SUGGESTED_BACKEND_PORT=4100
+elif ! is_port_listening 6000; then
+  SUGGESTED_BACKEND_PORT=6000
 else
-  SUGGESTED_BACKEND_PORT="$(find_next_free_port 4101 "$SUGGESTED_FRONTEND_PORT")"
+  SUGGESTED_BACKEND_PORT="$(find_next_free_port 6001 "$SUGGESTED_FRONTEND_PORT")"
 fi
 
 if [ -n "${QNQ_NGINX_PORT:-}" ]; then
   SUGGESTED_NGINX_PORT="$QNQ_NGINX_PORT"
-elif [ -n "$EXISTING_NGINX_PORT" ]; then
+elif [ -n "$EXISTING_NGINX_PORT" ] && [ "$EXISTING_NGINX_PORT" != "0" ]; then
   SUGGESTED_NGINX_PORT="$EXISTING_NGINX_PORT"
 else
   SUGGESTED_NGINX_PORT="$(find_next_free_port 8080)"
 fi
 
 # ---------- Interactive Configuration Wizard ----------
-REPO_URL="${ARG_REPO:-${QNQ_REPO_URL:-}}"
+DEFAULT_REPO_URL="https://github.com/MedQnQ/Q2n2Q.git"
+REPO_URL="${ARG_REPO:-${QNQ_REPO_URL:-$DEFAULT_REPO_URL}}"
 BRANCH="${ARG_BRANCH:-${QNQ_BRANCH:-main}}"
 DOMAIN="${ARG_DOMAIN:-${QNQ_DOMAIN:-}}"
-NGINX_MODE="${QNQ_NGINX_MODE:-}"   # domain | port | skip
+NGINX_MODE="${QNQ_NGINX_MODE:-}"    # none | domain | port
 NGINX_PORT="$SUGGESTED_NGINX_PORT"
 FRONTEND_PORT="$SUGGESTED_FRONTEND_PORT"
 BACKEND_PORT="$SUGGESTED_BACKEND_PORT"
+EXPOSE_BACKEND_PUBLIC="${QNQ_EXPOSE_BACKEND:-1}"
 ENABLE_SSL="${QNQ_ENABLE_SSL:-1}"
 PM2_NAME="${QNQ_PM2_NAME:-qnq-backend}"
 FRONTEND_PM2_NAME="${QNQ_FRONTEND_PM2_NAME:-qnq-frontend}"
 
 if [ "$CAN_PROMPT" -eq 1 ]; then
-  echo "${C_BOLD}  1. Repository & Nginx Coexistence Mode${C_RESET}"
+  echo "${C_BOLD}  1. Repository & Web Server Mode${C_RESET}"
   echo "${C_DIM}  ──────────────────────────────────────────────────────────────${C_RESET}"
-  while [ -z "$REPO_URL" ]; do
-    prompt_input "GitHub Repository URL" "" "e.g. https://github.com/user/repo.git" REPO_URL
-    [ -z "$REPO_URL" ] && warn "Repository URL is required."
-  done
+  prompt_input "GitHub Repository URL" "$REPO_URL" "" REPO_URL
   prompt_input "Git Branch" "$BRANCH" "" BRANCH
 
   echo ""
-  echo "  ${C_BOLD}Choose how Nginx should expose Medical QnQ (100% safe for existing apps):${C_RESET}"
-  echo "    ${C_CYAN}1)${C_RESET} Dedicated Domain / Subdomain (Port 80/443 — isolated server_name, never touches other sites)"
-  echo "    ${C_CYAN}2)${C_RESET} Dedicated Port (e.g. :${SUGGESTED_NGINX_PORT} — leaves Ports 80, 443 & 4000 completely untouched!)"
-  echo "    ${C_CYAN}3)${C_RESET} Skip Nginx (Install & run PM2 services only; prints copy-paste Nginx snippet)"
-
-  DEFAULT_MODE_CHOICE="2"
-  if [ -n "$DOMAIN" ]; then
-    DEFAULT_MODE_CHOICE="1"
-  elif [ "$HAS_EXISTING_NGINX" -eq 0 ]; then
-    DEFAULT_MODE_CHOICE="1"
+  # Clear first-class Yes/No choice on whether to install/configure Nginx at all!
+  DEFAULT_WANT_NGINX="n"
+  [ -n "$DOMAIN" ] && DEFAULT_WANT_NGINX="y"
+  if [ "$NGINX_INSTALLED" -eq 0 ]; then
+    info "For testing without a domain (or keeping your server clean), choose 'n' to skip Nginx."
   fi
+  prompt_yes_no "Install / configure Nginx reverse proxy?" "$DEFAULT_WANT_NGINX" WANT_NGINX
 
-  while true; do
-    MODE_CHOICE=""
-    prompt_input "Select Nginx Mode (1, 2, or 3)" "$DEFAULT_MODE_CHOICE" "" MODE_CHOICE
-    case "$MODE_CHOICE" in
-      1) NGINX_MODE="domain"; break ;;
-      2) NGINX_MODE="port"; break ;;
-      3) NGINX_MODE="skip"; break ;;
-      *) warn "Please enter 1, 2, or 3." ;;
-    esac
-  done
-
-  if [ "$NGINX_MODE" = "domain" ]; then
-    while true; do
-      prompt_input "Dedicated Domain / Subdomain for Medical QnQ" "$DOMAIN" "e.g. qnq.yourdomain.com" DOMAIN
-      if [ -z "$DOMAIN" ]; then
-        warn "A dedicated domain is required for Mode 1 so existing Nginx sites are never affected."
-        warn "If you don't have a separate domain yet, press Ctrl+C or re-run and pick Mode 2 (Dedicated Port)."
-        continue
-      fi
-      if ! printf '%s' "$DOMAIN" | grep -Eq '^[A-Za-z0-9.-]+\.[A-Za-z]{2,}$'; then
-        warn "Invalid domain format: $DOMAIN"
-        DOMAIN=""
-        continue
-      fi
-      if domain_used_by_other_nginx_site "$DOMAIN"; then
-        warn "Domain '${DOMAIN}' is ALREADY configured in another Nginx site! Choose a different subdomain (e.g. qnq.${DOMAIN})."
-        DOMAIN=""
-        continue
-      fi
-      break
-    done
-    NGINX_PORT=80
-    prompt_yes_no "Enable Automatic HTTPS (Let's Encrypt Certbot) for ${DOMAIN}?" "y" ENABLE_SSL
-  elif [ "$NGINX_MODE" = "port" ]; then
-    ENABLE_SSL=0
-    while true; do
-      prompt_input "Public Nginx Port for Medical QnQ" "$NGINX_PORT" "Free port; keeps 80/443 untouched" NGINX_PORT
-      if ! printf '%s' "$NGINX_PORT" | grep -Eq '^[0-9]{2,5}$' || [ "$NGINX_PORT" -lt 81 ] || [ "$NGINX_PORT" -gt 65535 ]; then
-        warn "Enter a valid port between 81 and 65535."
-        continue
-      fi
-      if [ "$NGINX_PORT" = "443" ] || [ "$NGINX_PORT" = "4000" ]; then
-        warn "Port ${NGINX_PORT} is reserved to avoid conflicting with existing services."
-        continue
-      fi
-      if [ "$NGINX_PORT" != "${EXISTING_NGINX_PORT:-}" ] && is_port_listening "$NGINX_PORT"; then
-        warn "Port ${NGINX_PORT} is currently in use ($(describe_port_owner "$NGINX_PORT")). Pick another port."
-        continue
-      fi
-      break
-    done
-    prompt_input "Optional Domain pointing to this server (for URL display only)" "$DOMAIN" "Leave blank for Server IP" DOMAIN
-  else
-    ENABLE_SSL=0
+  if [ "$WANT_NGINX" -eq 0 ]; then
+    NGINX_MODE="none"
     NGINX_PORT=0
+    ENABLE_SSL=0
+    DOMAIN=""
+    ok "Direct Port Mode selected: Nginx will NOT be installed or touched. No domain needed!"
+  else
+    echo ""
+    echo "  ${C_BOLD}Choose Nginx Routing Mode:${C_RESET}"
+    echo "    ${C_CYAN}1)${C_RESET} Dedicated Domain / Subdomain (Port 80/443 + optional HTTPS SSL)"
+    echo "    ${C_CYAN}2)${C_RESET} Dedicated Nginx Port (e.g. :${SUGGESTED_NGINX_PORT} — no domain required; ports 80/443 untouched)"
+
+    DEFAULT_MODE_CHOICE="2"
+    [ -n "$DOMAIN" ] && DEFAULT_MODE_CHOICE="1"
+    while true; do
+      MODE_CHOICE=""
+      prompt_input "Select Nginx Mode (1 or 2)" "$DEFAULT_MODE_CHOICE" "" MODE_CHOICE
+      case "$MODE_CHOICE" in
+        1) NGINX_MODE="domain"; break ;;
+        2) NGINX_MODE="port"; break ;;
+        *) warn "Please enter 1 or 2." ;;
+      esac
+    done
+
+    if [ "$NGINX_MODE" = "domain" ]; then
+      while true; do
+        prompt_input "Dedicated Domain / Subdomain for Medical QnQ" "$DOMAIN" "e.g. qnq.yourdomain.com" DOMAIN
+        if [ -z "$DOMAIN" ]; then
+          warn "A domain is required for Mode 1 (otherwise choose Mode 2 or skip Nginx)."
+          continue
+        fi
+        if ! printf '%s' "$DOMAIN" | grep -Eq '^[A-Za-z0-9.-]+\.[A-Za-z]{2,}$'; then
+          warn "Invalid domain format: $DOMAIN"
+          DOMAIN=""
+          continue
+        fi
+        if domain_used_by_other_nginx_site "$DOMAIN"; then
+          warn "Domain '${DOMAIN}' is ALREADY used in another Nginx site! Pick a separate subdomain."
+          DOMAIN=""
+          continue
+        fi
+        break
+      done
+      NGINX_PORT=80
+      prompt_yes_no "Enable Automatic HTTPS (Let's Encrypt Certbot) for ${DOMAIN}?" "y" ENABLE_SSL
+    else
+      ENABLE_SSL=0
+      while true; do
+        prompt_input "Public Nginx Port for Medical QnQ" "$NGINX_PORT" "Free port; leaves 80/443/4000/4100 untouched" NGINX_PORT
+        if ! printf '%s' "$NGINX_PORT" | grep -Eq '^[0-9]{2,5}$' || [ "$NGINX_PORT" -lt 81 ] || [ "$NGINX_PORT" -gt 65535 ]; then
+          warn "Enter a valid port between 81 and 65535."
+          continue
+        fi
+        if [ "$NGINX_PORT" = "443" ] || is_protected_port "$NGINX_PORT"; then
+          warn "Port ${NGINX_PORT} is protected. Choose another port (e.g. 8080)."
+          continue
+        fi
+        if [ "$NGINX_PORT" != "${EXISTING_NGINX_PORT:-}" ] && is_port_listening "$NGINX_PORT"; then
+          warn "Port ${NGINX_PORT} is already in use ($(describe_port_owner "$NGINX_PORT")). Pick another port."
+          continue
+        fi
+        break
+      done
+      prompt_input "Optional Domain (for display only — leave blank for Server IP)" "$DOMAIN" "Enter = Server IP" DOMAIN
+    fi
   fi
 else
-  # Non-interactive defaults (safe by default!)
+  # Non-interactive defaults: if no domain provided, default to zero-Nginx Direct Mode (`none`)!
   if [ -z "$NGINX_MODE" ]; then
     if [ -n "$DOMAIN" ] && ! domain_used_by_other_nginx_site "$DOMAIN"; then
       NGINX_MODE="domain"
       NGINX_PORT=80
     else
-      NGINX_MODE="port"
+      NGINX_MODE="none"
+      NGINX_PORT=0
       ENABLE_SSL=0
     fi
   fi
+  if [ "$NGINX_MODE" = "skip" ]; then NGINX_MODE="none"; fi
   if [ "$NGINX_MODE" = "domain" ]; then
     [ -z "$DOMAIN" ] && fail "QNQ_DOMAIN is required when QNQ_NGINX_MODE=domain."
     domain_used_by_other_nginx_site "$DOMAIN" && fail "Domain '${DOMAIN}' is already used by another Nginx site."
     NGINX_PORT=80
-  elif [ "$NGINX_MODE" = "skip" ]; then
+  elif [ "$NGINX_MODE" = "none" ]; then
     ENABLE_SSL=0
     NGINX_PORT=0
   else
@@ -466,33 +491,36 @@ else
 fi
 
 # Validate Repo / Branch / Domain
-if [ -z "$REPO_URL" ]; then
-  fail "GitHub repository URL is required. Pass it as the first argument or set QNQ_REPO_URL."
-fi
-if ! printf '%s' "$REPO_URL" | grep -Eq '^(https?://|git@)[A-Za-z0-9._:/@-]+$'; then
-  fail "Invalid repository URL format: $REPO_URL"
-fi
-if ! printf '%s' "$BRANCH" | grep -Eq '^[A-Za-z0-9._/-]+$'; then
-  fail "Invalid branch name: $BRANCH"
-fi
+[ -z "$REPO_URL" ] && fail "GitHub repository URL is required."
+printf '%s' "$REPO_URL" | grep -Eq '^(https?://|git@)[A-Za-z0-9._:/@-]+$' || fail "Invalid repository URL format: $REPO_URL"
+printf '%s' "$BRANCH" | grep -Eq '^[A-Za-z0-9._/-]+$' || fail "Invalid branch name: $BRANCH"
 if [ -n "$DOMAIN" ] && ! printf '%s' "$DOMAIN" | grep -Eq '^[A-Za-z0-9.-]+\.[A-Za-z]{2,}$'; then
   fail "Invalid domain format: $DOMAIN"
 fi
 
-# Optional Advanced Paths & Internal Ports
+# Section 2: Ports & Data Paths
 CUSTOM_QDATA="${QNQ_QDATA_DIR:-}"
 CUSTOM_DB="${QNQ_DB_PATH:-}"
 if [ "$CAN_PROMPT" -eq 1 ]; then
   echo ""
-  echo "${C_BOLD}  2. Isolated Internal Ports & Data Paths${C_RESET}"
+  echo "${C_BOLD}  2. Ports, Vercel Exposure & Data Paths${C_RESET}"
   echo "${C_DIM}  ──────────────────────────────────────────────────────────────${C_RESET}"
-  info "Auto-selected free internal ports: Frontend=${C_CYAN}${FRONTEND_PORT}${C_RESET}, Backend=${C_CYAN}${BACKEND_PORT}${C_RESET} (Port 4000 untouched)"
-  prompt_yes_no "Customize install directory, internal ports, PM2 names, or data paths?" "n" WANT_ADV
+  info "Auto-selected free ports: Frontend=${C_CYAN}${FRONTEND_PORT}${C_RESET}, Backend=${C_CYAN}${BACKEND_PORT}${C_RESET} (Ports 4000 & 4100 protected)"
+
+  if [ "$NGINX_MODE" = "none" ]; then
+    prompt_input "Student Portal & Control Panel Port (Public HTTP)" "$FRONTEND_PORT" "Accessed via http://SERVER_IP:PORT" FRONTEND_PORT
+    prompt_input "Backend API Port" "$BACKEND_PORT" "Cannot be 4000-4199" BACKEND_PORT
+    prompt_yes_no "Expose Backend Port (${BACKEND_PORT}) publicly for Vercel Backup? (Protected by VERCEL_PROXY_SECRET)" "y" EXPOSE_BACKEND_PUBLIC
+  fi
+
+  prompt_yes_no "Customize install directory, PM2 names, or data paths?" "n" WANT_ADV
   if [ "$WANT_ADV" -eq 1 ]; then
     prompt_input "Install Directory" "$APP_DIR" "" APP_DIR
     ENV_FILE="$APP_DIR/.env"
-    prompt_input "Next.js Internal Port (127.0.0.1)" "$FRONTEND_PORT" "" FRONTEND_PORT
-    prompt_input "Express Backend Internal Port" "$BACKEND_PORT" "" BACKEND_PORT
+    if [ "$NGINX_MODE" != "none" ]; then
+      prompt_input "Next.js Internal Port (127.0.0.1)" "$FRONTEND_PORT" "" FRONTEND_PORT
+      prompt_input "Express Backend Internal Port (127.0.0.1)" "$BACKEND_PORT" "" BACKEND_PORT
+    fi
     prompt_input "Backend PM2 Process Name" "$PM2_NAME" "" PM2_NAME
     prompt_input "Frontend PM2 Process Name" "$FRONTEND_PM2_NAME" "" FRONTEND_PM2_NAME
     prompt_input "Question Banks Directory (QDATA_DIR)" "$CUSTOM_QDATA" "Enter = isolated inside $APP_DIR/qdata" CUSTOM_QDATA
@@ -500,15 +528,15 @@ if [ "$CAN_PROMPT" -eq 1 ]; then
   fi
 fi
 
-# Hard-guard internal ports against collisions with existing services
+# Hard-guard ports against 4000, 4100 (4000-4199), and any currently listening process
 if ! printf '%s' "$FRONTEND_PORT" | grep -Eq '^[0-9]{2,5}$' || ! printf '%s' "$BACKEND_PORT" | grep -Eq '^[0-9]{2,5}$'; then
-  fail "Internal ports must be valid numbers."
+  fail "Ports must be valid numbers."
 fi
 if [ "$FRONTEND_PORT" = "$BACKEND_PORT" ]; then
   fail "Frontend and Backend ports must be different."
 fi
-if [ "$FRONTEND_PORT" = "4000" ] || [ "$BACKEND_PORT" = "4000" ]; then
-  fail "Port 4000 is protected for your existing services. Choose a different port (e.g. 3000/3100 and 4100)."
+if is_protected_port "$FRONTEND_PORT" || is_protected_port "$BACKEND_PORT"; then
+  fail "Ports 4000-4199 (including 4000 & 4100) are protected for your existing services! Choose other ports (e.g. 5000 and 6000)."
 fi
 if [ "$FRONTEND_PORT" != "${EXISTING_FRONT_PORT:-}" ] && is_port_listening "$FRONTEND_PORT"; then
   fail "Frontend port ${FRONTEND_PORT} is already in use by another process ($(describe_port_owner "$FRONTEND_PORT")). Choose a free port."
@@ -517,7 +545,20 @@ if [ "$BACKEND_PORT" != "${EXISTING_BACK_PORT:-}" ] && is_port_listening "$BACKE
   fail "Backend port ${BACKEND_PORT} is already in use by another process ($(describe_port_owner "$BACKEND_PORT")). Choose a free port."
 fi
 
-# Check if existing .env is present
+# Determine bind hosts cleanly based on Nginx mode
+if [ "$NGINX_MODE" = "none" ]; then
+  FRONTEND_BIND_HOST="0.0.0.0"
+  if [ "$EXPOSE_BACKEND_PUBLIC" -eq 1 ]; then
+    BACKEND_BIND_HOST="0.0.0.0"
+  else
+    BACKEND_BIND_HOST="127.0.0.1"
+  fi
+else
+  FRONTEND_BIND_HOST="127.0.0.1"
+  BACKEND_BIND_HOST="127.0.0.1"
+fi
+
+# Existing .env handling
 KEEP_EXISTING_ENV=0
 if [ -f "$ENV_FILE" ]; then
   echo ""
@@ -541,9 +582,7 @@ if [ "$KEEP_EXISTING_ENV" -eq 0 ]; then
   info "Leave any field blank and press Enter to auto-generate a secure random value."
 
   if [ -n "$ADMIN_PATH" ]; then
-    if ! validate_admin_path "$ADMIN_PATH"; then
-      fail "Invalid or predictable ADMIN_PATH: $ADMIN_PATH (cannot be /admin or /admin-panel)."
-    fi
+    validate_admin_path "$ADMIN_PATH" || fail "Invalid or predictable ADMIN_PATH: $ADMIN_PATH (cannot be /admin or /admin-panel)."
     ADMIN_PATH="/$(printf '%s' "$ADMIN_PATH" | sed 's:^/*::; s:/*$::')"
   elif [ "$CAN_PROMPT" -eq 1 ]; then
     while true; do
@@ -570,38 +609,32 @@ if [ "$KEEP_EXISTING_ENV" -eq 0 ]; then
   prompt_secret "VERCEL_PROXY_SECRET (Vercel Backup Key)" "$VERCEL_PROXY_SECRET" "generate_hex_secret 24" VERCEL_PROXY_SECRET
 fi
 
-# Determine Backend Bind Host (loopback 127.0.0.1 when behind Nginx; 0.0.0.0 only if user skips Nginx)
-BACKEND_BIND_HOST="127.0.0.1"
-if [ "$NGINX_MODE" = "skip" ]; then
-  BACKEND_BIND_HOST="127.0.0.1"
-fi
-
 # Pre-Install Confirmation Summary
 echo ""
 echo "${C_TEAL}┌──────────────────────────────────────────────────────────────────────┐${C_RESET}"
 echo "${C_TEAL}│${C_RESET} ${C_BOLD}Safe Coexistence Installation Plan${C_RESET}"
 echo "${C_TEAL}├──────────────────────────────────────────────────────────────────────┤${C_RESET}"
-echo "${C_TEAL}│${C_RESET}  Repository     : ${C_CYAN}${REPO_URL}${C_RESET} (${BRANCH})"
-echo "${C_TEAL}│${C_RESET}  Install Dir    : ${APP_DIR}"
-echo "${C_TEAL}│${C_RESET}  Internal Ports : Frontend 127.0.0.1:${FRONTEND_PORT} · Backend 127.0.0.1:${BACKEND_PORT}"
-echo "${C_TEAL}│${C_RESET}  PM2 Processes  : ${PM2_NAME}, ${FRONTEND_PM2_NAME} (other PM2 apps untouched)"
-if [ "$NGINX_MODE" = "domain" ]; then
-  echo "${C_TEAL}│${C_RESET}  Nginx Mode     : Dedicated Domain (${DOMAIN}) — isolated vhost only"
-elif [ "$NGINX_MODE" = "port" ]; then
-  echo "${C_TEAL}│${C_RESET}  Nginx Mode     : Dedicated Port :${NGINX_PORT} (ports 80, 443 & 4000 untouched)"
+echo "${C_TEAL}│${C_RESET}  Repository       : ${C_CYAN}${REPO_URL}${C_RESET} (${BRANCH})"
+echo "${C_TEAL}│${C_RESET}  Install Dir      : ${APP_DIR}"
+echo "${C_TEAL}│${C_RESET}  Frontend Service : ${FRONTEND_BIND_HOST}:${FRONTEND_PORT} (PM2: ${FRONTEND_PM2_NAME})"
+echo "${C_TEAL}│${C_RESET}  Backend Service  : ${BACKEND_BIND_HOST}:${BACKEND_PORT} (PM2: ${PM2_NAME})"
+if [ "$NGINX_MODE" = "none" ]; then
+  echo "${C_TEAL}│${C_RESET}  Nginx            : ${C_GREEN}NOT installed / NOT touched (Direct Port Mode)${C_RESET}"
+elif [ "$NGINX_MODE" = "domain" ]; then
+  echo "${C_TEAL}│${C_RESET}  Nginx            : Dedicated Domain (${DOMAIN}) — isolated vhost only"
 else
-  echo "${C_TEAL}│${C_RESET}  Nginx Mode     : Skipped (existing /etc/nginx/ 100% untouched)"
+  echo "${C_TEAL}│${C_RESET}  Nginx            : Dedicated Port :${NGINX_PORT} (ports 80 & 443 untouched)"
 fi
-echo "${C_TEAL}│${C_RESET}  Existing Sites : ${C_GREEN}Protected (default & other sites NEVER deleted)${C_RESET}"
+echo "${C_TEAL}│${C_RESET}  Protected Ports  : ${C_GREEN}4000 & 4100 untouched · other PM2 apps untouched${C_RESET}"
 if [ "$KEEP_EXISTING_ENV" -eq 1 ]; then
-  echo "${C_TEAL}│${C_RESET}  Secrets        : Preserve existing .env"
+  echo "${C_TEAL}│${C_RESET}  Secrets          : Preserve existing .env"
 else
-  echo "${C_TEAL}│${C_RESET}  Panel Path     : ${C_GREEN}${ADMIN_PATH}${C_RESET} (/admin & /admin-panel blocked with 404)"
+  echo "${C_TEAL}│${C_RESET}  Panel Path       : ${C_GREEN}${ADMIN_PATH}${C_RESET} (/admin & /admin-panel return 404)"
 fi
 echo "${C_TEAL}└──────────────────────────────────────────────────────────────────────┘${C_RESET}"
 
 if [ "$CAN_PROMPT" -eq 1 ]; then
-  prompt_yes_no "Proceed with safe installation?" "y" PROCEED_INSTALL
+  prompt_yes_no "Proceed with installation?" "y" PROCEED_INSTALL
   if [ "$PROCEED_INSTALL" -ne 1 ]; then
     warn "Installation cancelled by user. Zero changes were made."
     exit 0
@@ -611,12 +644,12 @@ fi
 export DEBIAN_FRONTEND=noninteractive
 TOTAL_STEPS=8
 
-step 1 $TOTAL_STEPS "Checking required system packages (non-destructive)..."
+step 1 $TOTAL_STEPS "Checking required system packages (Nginx ONLY installed if selected)..."
 MISSING_PKGS=()
 for pkg in curl git ca-certificates gnupg build-essential python3 sqlite3 openssl; do
   dpkg -s "$pkg" >/dev/null 2>&1 || MISSING_PKGS+=("$pkg")
 done
-if [ "$NGINX_MODE" != "skip" ]; then
+if [ "$NGINX_MODE" != "none" ]; then
   dpkg -s nginx >/dev/null 2>&1 || MISSING_PKGS+=("nginx")
 fi
 if [ "${#MISSING_PKGS[@]}" -gt 0 ]; then
@@ -627,7 +660,7 @@ else
   ok "All required system packages are already installed."
 fi
 
-step 2 $TOTAL_STEPS "Checking Node.js 20+ (safe check for existing Node apps)..."
+step 2 $TOTAL_STEPS "Checking Node.js 20+ (safe check for existing Node apps on 4000/4100)..."
 NEED_NODE=1
 EXISTING_NODE_VER=""
 if command -v node >/dev/null 2>&1; then
@@ -644,7 +677,7 @@ if [ "$NEED_NODE" -eq 1 ]; then
     if [ "$CAN_PROMPT" -eq 1 ]; then
       prompt_yes_no "Upgrade system Node.js from ${EXISTING_NODE_VER} to Node 20 LTS?" "n" ALLOW_NODE_UPGRADE
       if [ "$ALLOW_NODE_UPGRADE" -ne 1 ]; then
-        fail "Aborted to protect your existing Node.js ${EXISTING_NODE_VER} projects. Consider upgrading Node.js safely first."
+        fail "Aborted to protect your existing Node.js ${EXISTING_NODE_VER} projects."
       fi
     fi
   fi
@@ -685,7 +718,6 @@ else
   ok "Repository cloned."
 fi
 
-# Isolated data paths by default; ask explicitly before reusing legacy /root/qdata-side
 DEFAULT_QDATA_DIR="$APP_DIR/qdata"
 if [ -n "$CUSTOM_QDATA" ]; then
   DEFAULT_QDATA_DIR="$CUSTOM_QDATA"
@@ -711,6 +743,7 @@ NODE_ENV=production
 SINGLE_SERVER=1
 DISABLE_DEMO_MODE=1
 BIND_HOST=${BACKEND_BIND_HOST}
+FRONTEND_BIND_HOST=${FRONTEND_BIND_HOST}
 PORT=${BACKEND_PORT}
 BACKEND_PORT=${BACKEND_PORT}
 FRONTEND_PORT=${FRONTEND_PORT}
@@ -731,8 +764,16 @@ EOF
   chmod 600 "$ENV_FILE"
   ok "Saved configuration to $ENV_FILE (chmod 600)."
 else
-  # Update routing fields if re-installed while preserving existing secrets
-  for kv in "NGINX_MODE=${NGINX_MODE}" "NGINX_PORT=${NGINX_PORT}" "BACKEND_PORT=${BACKEND_PORT}" "PORT=${BACKEND_PORT}" "FRONTEND_PORT=${FRONTEND_PORT}" "BIND_HOST=${BACKEND_BIND_HOST}"; do
+  for kv in \
+    "NGINX_MODE=${NGINX_MODE}" \
+    "NGINX_PORT=${NGINX_PORT}" \
+    "BACKEND_PORT=${BACKEND_PORT}" \
+    "PORT=${BACKEND_PORT}" \
+    "FRONTEND_PORT=${FRONTEND_PORT}" \
+    "BIND_HOST=${BACKEND_BIND_HOST}" \
+    "FRONTEND_BIND_HOST=${FRONTEND_BIND_HOST}" \
+    "SIDE_BACKEND_URL=http://127.0.0.1:${BACKEND_PORT}" \
+    "UBUNTU_BACKEND_URL=http://127.0.0.1:${BACKEND_PORT}"; do
     k="${kv%%=*}"
     if grep -q "^${k}=" "$ENV_FILE"; then
       sed -i "s|^${k}=.*|${kv}|" "$ENV_FILE"
@@ -747,12 +788,10 @@ else
   else
     ok "Preserved existing secrets in $ENV_FILE."
   fi
-  if [ -n "$DOMAIN" ]; then
-    if grep -q '^QNQ_DOMAIN=' "$ENV_FILE"; then
-      sed -i "s|^QNQ_DOMAIN=.*|QNQ_DOMAIN=${DOMAIN}|" "$ENV_FILE"
-    else
-      echo "QNQ_DOMAIN=${DOMAIN}" >> "$ENV_FILE"
-    fi
+  if grep -q '^QNQ_DOMAIN=' "$ENV_FILE"; then
+    sed -i "s|^QNQ_DOMAIN=.*|QNQ_DOMAIN=${DOMAIN}|" "$ENV_FILE"
+  else
+    echo "QNQ_DOMAIN=${DOMAIN}" >> "$ENV_FILE"
   fi
 fi
 
@@ -774,10 +813,10 @@ else
   ADMIN_PATH="/$(printf '%s' "$ADMIN_PATH" | sed 's:^/*::; s:/*$::')"
 fi
 
-BACKEND_PORT="${BACKEND_PORT:-4100}"
-FRONTEND_PORT="${FRONTEND_PORT:-3000}"
-NGINX_MODE="${NGINX_MODE:-port}"
-NGINX_PORT="${NGINX_PORT:-8080}"
+BACKEND_PORT="${BACKEND_PORT:-6000}"
+FRONTEND_PORT="${FRONTEND_PORT:-5000}"
+NGINX_MODE="${NGINX_MODE:-none}"
+NGINX_PORT="${NGINX_PORT:-0}"
 PM2_NAME="${PM2_NAME:-qnq-backend}"
 FRONTEND_PM2_NAME="${FRONTEND_PM2_NAME:-qnq-frontend}"
 
@@ -793,20 +832,24 @@ pm2 delete "${PM2_NAME}" 2>/dev/null || true
 pm2 delete "${FRONTEND_PM2_NAME}" 2>/dev/null || true
 pm2 start "$APP_DIR/ecosystem.config.cjs"
 pm2 save >/dev/null
-# Only configure pm2 startup if no PM2 systemd unit already exists (avoids overwriting existing PM2 user setup)
 if ! ls /etc/systemd/system/pm2-*.service >/dev/null 2>&1; then
   pm2 startup systemd -u root --hp /root >/dev/null 2>&1 || true
 fi
-ok "PM2 services online (${PM2_NAME} on :${BACKEND_PORT} + ${FRONTEND_PM2_NAME} on :${FRONTEND_PORT})."
+ok "PM2 services online (${PM2_NAME} on ${BIND_HOST:-0.0.0.0}:${BACKEND_PORT} + ${FRONTEND_PM2_NAME} on ${FRONTEND_BIND_HOST:-0.0.0.0}:${FRONTEND_PORT})."
 
-step 8 $TOTAL_STEPS "Configuring Nginx safely (zero-destruction + auto-rollback) & CLI helpers..."
-NGINX_SITE="/etc/nginx/sites-available/medical-qnq"
-NGINX_LINK="/etc/nginx/sites-enabled/medical-qnq"
-
-if [ "$NGINX_MODE" = "skip" ]; then
-  ok "Skipped Nginx modification as requested. Existing /etc/nginx/ is 100% untouched."
+step 8 $TOTAL_STEPS "Configuring firewall / optional Nginx & CLI helpers..."
+if [ "$NGINX_MODE" = "none" ]; then
+  ok "Nginx skipped — nothing installed or modified in /etc/nginx/."
+  if command -v ufw >/dev/null 2>&1 && ufw status | grep -q "Status: active"; then
+    ufw allow "${FRONTEND_PORT}/tcp" >/dev/null 2>&1 || true
+    if [ "${BIND_HOST:-127.0.0.1}" = "0.0.0.0" ]; then
+      ufw allow "${BACKEND_PORT}/tcp" >/dev/null 2>&1 || true
+    fi
+    ok "Allowed Medical QnQ port(s) in UFW (ports 4000 & 4100 untouched)."
+  fi
 else
-  # Backup previous medical-qnq config if it existed
+  NGINX_SITE="/etc/nginx/sites-available/medical-qnq"
+  NGINX_LINK="/etc/nginx/sites-enabled/medical-qnq"
   NGINX_BACKUP=""
   HAD_PREV_LINK=0
   [ -L "$NGINX_LINK" ] || [ -f "$NGINX_LINK" ] && HAD_PREV_LINK=1
@@ -853,7 +896,6 @@ ${SERVER_NAME_LINE}
     location ^~ /backend-api${ADMIN_PATH} { return 403; }
 
     # Dedicated Backend API Endpoint for Vercel Backup Frontend
-    # (Protected by x-vercel-proxy-secret header inside qnq-side-server.js)
     location /backend-api/ {
         proxy_pass http://127.0.0.1:${BACKEND_PORT}/;
         proxy_http_version 1.1;
@@ -881,19 +923,16 @@ EOF
 
   ln -sf "$NGINX_SITE" "$NGINX_LINK"
 
-  # Validate Nginx atomically — roll back automatically if anything fails!
   if ! nginx -t >/dev/null 2>&1; then
-    warn "nginx -t failed! Rolling back Medical QnQ Nginx config so existing sites stay 100% safe..."
+    warn "nginx -t failed! Rolling back Medical QnQ Nginx config..."
     if [ -n "$NGINX_BACKUP" ] && [ -f "$NGINX_BACKUP" ]; then
       mv "$NGINX_BACKUP" "$NGINX_SITE"
     else
       rm -f "$NGINX_SITE"
     fi
-    if [ "$HAD_PREV_LINK" -eq 0 ]; then
-      rm -f "$NGINX_LINK"
-    fi
+    [ "$HAD_PREV_LINK" -eq 0 ] && rm -f "$NGINX_LINK"
     nginx -t || true
-    fail "Nginx validation failed and was safely rolled back. Your existing sites were NOT disrupted."
+    fail "Nginx validation failed and was safely rolled back."
   fi
   rm -f "${NGINX_BACKUP:-}" 2>/dev/null || true
 
@@ -903,33 +942,24 @@ EOF
   else
     systemctl start nginx
   fi
+  ok "Nginx configured safely ($([ "$NGINX_MODE" = "domain" ] && echo "domain ${QNQ_DOMAIN}" || echo "port :${NGINX_PORT}"))."
 
-  if [ "$NGINX_MODE" = "domain" ]; then
-    ok "Nginx gracefully reloaded for isolated domain '${QNQ_DOMAIN}' (existing sites untouched)."
-  else
-    ok "Nginx gracefully reloaded on dedicated port :${NGINX_PORT} (ports 80, 443 & 4000 untouched)."
-  fi
-
-  # Optional Let's Encrypt HTTPS ONLY in dedicated domain mode
   if [ "$NGINX_MODE" = "domain" ] && [ -n "${QNQ_DOMAIN:-}" ] && [ "$ENABLE_SSL" -eq 1 ]; then
     info "Issuing HTTPS certificate via Let's Encrypt for ${QNQ_DOMAIN}..."
     apt-get install -y certbot python3-certbot-nginx >/dev/null || true
     if certbot --nginx -d "${QNQ_DOMAIN}" --non-interactive --agree-tos --register-unsafely-without-email --redirect >/dev/null 2>&1; then
       ok "HTTPS SSL certificate enabled for ${QNQ_DOMAIN}."
     else
-      warn "Certbot could not issue SSL right now (verify DNS A-record points here). Retry later: sudo certbot --nginx -d ${QNQ_DOMAIN}"
+      warn "Certbot could not issue SSL right now. Retry later: sudo certbot --nginx -d ${QNQ_DOMAIN}"
     fi
   fi
 
-  # Safely allow only the needed port in UFW (if UFW is active)
-  if command -v ufw >/dev/null 2>&1; then
-    if ufw status | grep -q "Status: active"; then
-      if [ "$NGINX_MODE" = "domain" ]; then
-        ufw allow 80/tcp >/dev/null 2>&1 || true
-        ufw allow 443/tcp >/dev/null 2>&1 || true
-      else
-        ufw allow "${NGINX_PORT}/tcp" >/dev/null 2>&1 || true
-      fi
+  if command -v ufw >/dev/null 2>&1 && ufw status | grep -q "Status: active"; then
+    if [ "$NGINX_MODE" = "domain" ]; then
+      ufw allow 80/tcp >/dev/null 2>&1 || true
+      ufw allow 443/tcp >/dev/null 2>&1 || true
+    else
+      ufw allow "${NGINX_PORT}/tcp" >/dev/null 2>&1 || true
     fi
   fi
 fi
@@ -951,45 +981,50 @@ set -a
 source "\$ENV_FILE"
 set +a
 PUBLIC_IP="\$(curl -fsS --max-time 4 https://api.ipify.org 2>/dev/null || hostname -I | awk '{print \$1}')"
-MODE="\${NGINX_MODE:-port}"
-NPORT="\${NGINX_PORT:-8080}"
+MODE="\${NGINX_MODE:-none}"
+NPORT="\${NGINX_PORT:-0}"
+FPORT="\${FRONTEND_PORT:-5000}"
+BPORT="\${BACKEND_PORT:-6000}"
+BHOST="\${BIND_HOST:-0.0.0.0}"
+PANEL_PATH="\${ADMIN_PATH:-}"
+
 if [ "\$MODE" = "domain" ] && [ -n "\${QNQ_DOMAIN:-}" ]; then
   if [ -d "/etc/letsencrypt/live/\${QNQ_DOMAIN}" ]; then
     BASE_URL="https://\${QNQ_DOMAIN}"
   else
     BASE_URL="http://\${QNQ_DOMAIN}"
   fi
+  VERCEL_BACKEND="\${BASE_URL}/backend-api"
 elif [ "\$MODE" = "port" ]; then
   HOST_VAL="\${QNQ_DOMAIN:-\$PUBLIC_IP}"
   BASE_URL="http://\${HOST_VAL}:\${NPORT}"
+  VERCEL_BACKEND="\${BASE_URL}/backend-api"
 else
-  BASE_URL="http://127.0.0.1:\${FRONTEND_PORT:-3000} (Nginx skipped — configure your reverse proxy)"
+  BASE_URL="http://\${PUBLIC_IP}:\${FPORT}"
+  if [ "\$BHOST" = "0.0.0.0" ]; then
+    VERCEL_BACKEND="http://\${PUBLIC_IP}:\${BPORT}"
+  else
+    VERCEL_BACKEND="(Backend bound to 127.0.0.1 only — re-run installer to expose for Vercel)"
+  fi
 fi
-PANEL_PATH="\${ADMIN_PATH:-}"
+
 echo ""
 echo "┌──────────────────────────────────────────────────────────────────────┐"
 echo "│  Medical QnQ · Server URLs, Control Panel & Secrets                  │"
 echo "├──────────────────────────────────────────────────────────────────────┤"
+echo "│  Mode                 : \${MODE} (Ports 4000 & 4100 untouched)"
 echo "│  Student Portal       : \${BASE_URL}"
-if [ "\$MODE" != "skip" ]; then
 echo "│  Control Panel URL    : \${BASE_URL}\${PANEL_PATH}"
-else
-echo "│  Local Control Panel  : http://127.0.0.1:\${BACKEND_PORT:-4100}\${PANEL_PATH}"
-fi
 echo "│  ADMIN_PATH           : \${PANEL_PATH}"
 echo "│  ADMIN_SECRET         : \${ADMIN_SECRET}"
 echo "│  JWT_SECRET           : \${JWT_SECRET}"
 echo "│  VERCEL_PROXY_SECRET  : \${VERCEL_PROXY_SECRET}"
-echo "│  Internal Ports       : Frontend=127.0.0.1:\${FRONTEND_PORT:-3000}  Backend=127.0.0.1:\${BACKEND_PORT:-4100}"
+echo "│  Running Ports        : Frontend=\${FRONTEND_BIND_HOST:-0.0.0.0}:\${FPORT}  Backend=\${BHOST}:\${BPORT}"
 echo "│  QDATA_DIR            : \${QDATA_DIR}"
 echo "│  DB_PATH              : \${DB_PATH}"
 echo "├──────────────────────────────────────────────────────────────────────┤"
 echo "│  Vercel Backup Env Vars (Root Directory = vercel-backup)             │"
-if [ "\$MODE" != "skip" ]; then
-echo "│    UBUNTU_BACKEND_URL  = \${BASE_URL}/backend-api"
-else
-echo "│    UBUNTU_BACKEND_URL  = https://<your-domain-or-proxy>/backend-api"
-fi
+echo "│    UBUNTU_BACKEND_URL  = \${VERCEL_BACKEND}"
 echo "│    VERCEL_PROXY_SECRET = \${VERCEL_PROXY_SECRET}"
 echo "│    ADMIN_PATH          = \${PANEL_PATH}   (optional: enables Control Panel on Vercel)"
 echo "└──────────────────────────────────────────────────────────────────────┘"
@@ -1013,34 +1048,24 @@ sleep 2
 echo ""
 echo "${C_BOLD}  Running Health Checks...${C_RESET}"
 if curl -fsS -H "x-vercel-proxy-secret: ${VERCEL_PROXY_SECRET}" "http://127.0.0.1:${BACKEND_PORT}/courses" >/dev/null; then
-  ok "Backend API responding on 127.0.0.1:${BACKEND_PORT}"
+  ok "Backend API responding on :${BACKEND_PORT}"
 else
   warn "Backend API check failed — inspect with: pm2 logs ${PM2_NAME}"
 fi
 
 if curl -fsS "http://127.0.0.1:${FRONTEND_PORT}/api/proxy?action=courses" >/dev/null; then
-  ok "Next.js Frontend responding on 127.0.0.1:${FRONTEND_PORT}"
+  ok "Next.js Frontend responding on :${FRONTEND_PORT}"
 else
   warn "Frontend check failed — inspect with: pm2 logs ${FRONTEND_PM2_NAME}"
 fi
 
-if curl -fsS "http://127.0.0.1:${BACKEND_PORT}${ADMIN_PATH}" >/dev/null; then
+if curl -fsS "http://127.0.0.1:${FRONTEND_PORT}${ADMIN_PATH}" >/dev/null; then
   ok "Control Panel responding at secret path ${ADMIN_PATH}"
 else
   warn "Control Panel check failed on ${ADMIN_PATH}"
 fi
 
 /usr/local/bin/qnq-secrets
-
-if [ "$NGINX_MODE" = "skip" ]; then
-  echo "${C_AMBER}  Manual Nginx Snippet (since Nginx was skipped):${C_RESET}"
-  cat <<SNIP
-    location ^~ ${ADMIN_PATH} { proxy_pass http://127.0.0.1:${BACKEND_PORT}; proxy_set_header Host \$host; }
-    location /backend-api/    { proxy_pass http://127.0.0.1:${BACKEND_PORT}/; proxy_set_header Host \$host; }
-    location /                { proxy_pass http://127.0.0.1:${FRONTEND_PORT}; proxy_set_header Host \$host; }
-SNIP
-  echo ""
-fi
 
 echo "${C_DIM}  Useful Commands:${C_RESET}"
 echo "    ${C_CYAN}qnq-update${C_RESET}    Pull latest GitHub commits, rebuild & restart Medical QnQ only"

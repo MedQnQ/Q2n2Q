@@ -31,7 +31,7 @@ app.use((req, res, next) => {
   next();
 });
 
-const PORT = Number(process.env.PORT || 4100);
+const PORT = Number(process.env.PORT || process.env.BACKEND_PORT || 6000);
 const PM2_NAME = (process.env.PM2_NAME || 'qnq-side-server').trim().replace(/[^a-zA-Z0-9._-]/g, '');
 const PM2_LOGS_DIR = process.env.PM2_LOGS_DIR || path.join(process.env.HOME || '/root', '.pm2', 'logs');
 const QDATA_DIR = process.env.QDATA_DIR || path.join(process.env.HOME || '/root', 'qdata-side');

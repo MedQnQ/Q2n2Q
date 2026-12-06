@@ -16,13 +16,14 @@ import {
 test('single-server mode disables demo mode and resolves local loopback backend', () => {
   const env = {
     SINGLE_SERVER: '1',
-    BACKEND_PORT: '4100',
+    BACKEND_PORT: '6000',
     ADMIN_PATH: '/cp-9a4e1c7b2f8d'
   };
   assert.equal(isVercelRuntime(env), false);
   assert.equal(isSingleServerMode(env), true);
   assert.equal(isDemoPreviewMode(env), false);
-  assert.equal(getBackendBaseUrl(env), 'http://127.0.0.1:4100');
+  assert.equal(getBackendBaseUrl(env), 'http://127.0.0.1:6000');
+  assert.equal(getBackendBaseUrl({ SINGLE_SERVER: '1' }), 'http://127.0.0.1:6000');
   assert.equal(getAdminPath(env), '/cp-9a4e1c7b2f8d');
   assert.equal(shouldProxyAdminToBackend(env), true);
 });
@@ -48,7 +49,7 @@ test('Vercel backup runtime disables demo mode and proxies admin ONLY when ADMIN
 });
 
 test('dev server enables demo preview mode and uses non-guessable demo path', () => {
-  const env = { QNQ_DEV_DEMO: '1', UBUNTU_BACKEND_URL: 'http://legacy-unreachable:4100' };
+  const env = { QNQ_DEV_DEMO: '1', UBUNTU_BACKEND_URL: 'http://legacy-unreachable:6000' };
   assert.equal(isDemoPreviewMode(env), true);
   assert.equal(getAdminPath(env), DEMO_ADMIN_PATH);
   assert.equal(shouldProxyAdminToBackend(env), false);
@@ -85,7 +86,7 @@ test('computePanelGateToken is deterministic and sensitive to adminPath', () => 
 test('getMainServerOrigin supports dedicated-port mode and explicit ADMIN_BACKEND_ORIGIN', () => {
   assert.equal(getMainServerOrigin('http://203.0.113.10:8080/backend-api/', {}), 'http://203.0.113.10:8080');
   assert.equal(getMainServerOrigin('https://qnq.example.com/backend-api', {}), 'https://qnq.example.com');
-  assert.equal(getMainServerOrigin('http://127.0.0.1:4100', {}), 'http://127.0.0.1:4100');
+  assert.equal(getMainServerOrigin('http://127.0.0.1:6000', {}), 'http://127.0.0.1:6000');
   assert.equal(
     getMainServerOrigin('https://shared.example.com/custom-api', { ADMIN_BACKEND_ORIGIN: 'https://qnq-panel.example.com/' }),
     'https://qnq-panel.example.com'

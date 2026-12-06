@@ -26,8 +26,12 @@ function loadEnvFile(filePath) {
 const rootDir = __dirname;
 const envVars = loadEnvFile(path.join(rootDir, '.env'));
 
-const backendPort = Number(envVars.BACKEND_PORT || envVars.PORT || 4100);
-const frontendPort = Number(envVars.FRONTEND_PORT || 3000);
+const backendPort = Number(envVars.BACKEND_PORT || envVars.PORT || 6000);
+const frontendPort = Number(envVars.FRONTEND_PORT || 5000);
+const nginxMode = String(envVars.NGINX_MODE || 'none').trim().toLowerCase();
+const defaultBindHost = nginxMode === 'none' || nginxMode === 'skip' ? '0.0.0.0' : '127.0.0.1';
+const backendBindHost = (envVars.BIND_HOST || defaultBindHost).trim();
+const frontendBindHost = (envVars.FRONTEND_BIND_HOST || defaultBindHost).trim();
 const backendPm2Name = envVars.PM2_NAME || 'qnq-backend';
 const frontendPm2Name = envVars.FRONTEND_PM2_NAME || 'qnq-frontend';
 const qdataDir = envVars.QDATA_DIR || path.join(rootDir, 'qdata');
@@ -47,8 +51,9 @@ module.exports = {
       max_memory_restart: '512M',
       env: {
         NODE_ENV: 'production',
-        BIND_HOST: envVars.BIND_HOST || '127.0.0.1',
+        BIND_HOST: backendBindHost,
         PORT: backendPort,
+        BACKEND_PORT: String(backendPort),
         PM2_NAME: backendPm2Name,
         QDATA_DIR: qdataDir,
         DB_PATH: dbPath,
@@ -61,7 +66,7 @@ module.exports = {
     {
       name: frontendPm2Name,
       script: path.join(rootDir, 'node_modules', 'next', 'dist', 'bin', 'next'),
-      args: `start -p ${frontendPort} -H 127.0.0.1`,
+      args: `start -p ${frontendPort} -H ${frontendBindHost}`,
       cwd: rootDir,
       exec_mode: 'fork',
       instances: 1,
@@ -71,6 +76,8 @@ module.exports = {
       env: {
         NODE_ENV: 'production',
         PORT: frontendPort,
+        FRONTEND_PORT: String(frontendPort),
+        FRONTEND_BIND_HOST: frontendBindHost,
         SINGLE_SERVER: '1',
         DISABLE_DEMO_MODE: '1',
         BACKEND_PORT: String(backendPort),

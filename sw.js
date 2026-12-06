@@ -1,4 +1,4 @@
-const V = 'medqnq-v1';
+const V = 'medqnq-v2';
 const STATIC_ASSETS = [
   '/fonts.css',
   '/manifest.webmanifest',
@@ -41,11 +41,13 @@ self.addEventListener('fetch', e => {
   const u = new URL(r.url);
   if (u.origin !== location.origin) return;
 
-  // Never intercept Next.js runtime/RSC requests, API routes, or page navigations
+  // Never intercept Next.js runtime/RSC requests, API routes, backend proxy, control panel, or page navigations
   if (
     u.pathname.startsWith('/_next/') ||
     u.pathname.startsWith('/api/') ||
+    u.pathname.startsWith('/backend-api/') ||
     u.pathname.startsWith('/admin') ||
+    u.pathname.startsWith('/cp-') ||
     u.searchParams.has('_rsc') ||
     r.headers.get('RSC') === '1' ||
     r.headers.get('Next-Router-Prefetch') === '1' ||
