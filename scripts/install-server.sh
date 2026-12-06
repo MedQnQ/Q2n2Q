@@ -845,16 +845,18 @@ fi
 step 4 $TOTAL_STEPS "Cloning / updating repository into $APP_DIR..."
 mkdir -p "$(dirname "$APP_DIR")"
 if [ -d "$APP_DIR/.git" ]; then
+  git -C "$APP_DIR" config core.fileMode false 2>/dev/null || true
   git -C "$APP_DIR" remote set-url origin "$REPO_URL"
   git -C "$APP_DIR" fetch origin "$BRANCH"
-  git -C "$APP_DIR" checkout "$BRANCH"
-  git -C "$APP_DIR" pull --ff-only origin "$BRANCH"
-  ok "Repository updated."
+  git -C "$APP_DIR" checkout -f "$BRANCH"
+  git -C "$APP_DIR" reset --hard "origin/$BRANCH"
+  ok "Repository force-synced to latest origin/$BRANCH."
 else
   if [ -d "$APP_DIR" ] && [ -n "$(ls -A "$APP_DIR" 2>/dev/null || true)" ]; then
     fail "$APP_DIR already exists and is not a git repo. Move it or pick a different install directory."
   fi
   git clone --branch "$BRANCH" --single-branch "$REPO_URL" "$APP_DIR"
+  git -C "$APP_DIR" config core.fileMode false 2>/dev/null || true
   ok "Repository cloned."
 fi
 
@@ -1129,7 +1131,19 @@ fi
 
 # Install convenient global CLI helpers
 chmod +x "$APP_DIR/scripts/install-server.sh" "$APP_DIR/scripts/update-server.sh"
-ln -sf "$APP_DIR/scripts/update-server.sh" /usr/local/bin/qnq-update
+rm -f /usr/local/bin/qnq-update
+cat > /usr/local/bin/qnq-update <<EOF
+#!/usr/bin/env bash
+set -euo pipefail
+APP_DIR="${APP_DIR}"
+BRANCH="\$(git -C "\$APP_DIR" rev-parse --abbrev-ref HEAD 2>/dev/null || echo main)"
+git -C "\$APP_DIR" config core.fileMode false 2>/dev/null || true
+git -C "\$APP_DIR" fetch origin "\$BRANCH"
+git -C "\$APP_DIR" reset --hard "origin/\$BRANCH"
+chmod +x "\$APP_DIR/scripts/install-server.sh" "\$APP_DIR/scripts/update-server.sh" 2>/dev/null || true
+exec bash "\$APP_DIR/scripts/update-server.sh" --already-pulled
+EOF
+chmod +x /usr/local/bin/qnq-update
 
 cat > /usr/local/bin/qnq-secrets <<EOF
 #!/usr/bin/env bash
