@@ -5,6 +5,7 @@ import {
   getMainServerOrigin,
   normalizeAdminPath
 } from '@/lib/server-mode';
+import { upstreamRequest } from '@/lib/upstream-fetch';
 
 export const dynamic = 'force-dynamic';
 
@@ -55,29 +56,32 @@ async function handler(
     const proxySecret = String(process.env.VERCEL_PROXY_SECRET || '').trim();
     if (proxySecret) headers['x-vercel-proxy-secret'] = proxySecret;
 
-    const init: RequestInit = {
+    const body =
+      req.method !== 'GET' && req.method !== 'HEAD'
+        ? Buffer.from(await req.arrayBuffer())
+        : undefined;
+
+    const upstream = await upstreamRequest(targetUrl, {
       method: req.method,
       headers,
-      cache: 'no-store',
-      signal: AbortSignal.timeout(15000)
-    };
+      body,
+      timeoutMs: 15000
+    });
 
-    if (req.method !== 'GET' && req.method !== 'HEAD') {
-      init.body = await req.arrayBuffer();
-    }
-
-    const upstream = await fetch(targetUrl, init);
-    const buf = await upstream.arrayBuffer();
     const resHeaders = new Headers();
-    const upType = upstream.headers.get('content-type');
-    if (upType) resHeaders.set('content-type', upType);
-    const upDisp = upstream.headers.get('content-disposition');
-    if (upDisp) resHeaders.set('content-disposition', upDisp);
-    const setCookie = upstream.headers.get('set-cookie');
-    if (setCookie) resHeaders.set('set-cookie', setCookie);
+    const upType = upstream.headers['content-type'];
+    if (typeof upType === 'string') resHeaders.set('content-type', upType);
+    const upDisp = upstream.headers['content-disposition'];
+    if (typeof upDisp === 'string') resHeaders.set('content-disposition', upDisp);
+    const setCookie = upstream.headers['set-cookie'];
+    if (Array.isArray(setCookie)) {
+      for (const c of setCookie) resHeaders.append('set-cookie', c);
+    } else if (typeof setCookie === 'string') {
+      resHeaders.set('set-cookie', setCookie);
+    }
     resHeaders.set('cache-control', 'no-store');
 
-    return new NextResponse(buf, {
+    return new NextResponse(new Uint8Array(upstream.body), {
       status: upstream.status,
       headers: resHeaders
     });

@@ -32,14 +32,25 @@ run_low_priority() {
 echo ""
 echo "${C_TEAL}${C_BOLD}Medical QnQ · Low-RAM Safe Server Update${C_RESET}"
 echo "${C_TEAL}▸ [1/4] Pulling latest commits from GitHub...${C_RESET}"
+git -C "$APP_DIR" checkout -- . 2>/dev/null || true
 git -C "$APP_DIR" pull --ff-only
 
-echo "${C_TEAL}▸ [2/4] Updating backend dependencies (idle CPU priority)...${C_RESET}"
+echo "${C_TEAL}▸ [2/4] Checking backend dependencies (idle CPU priority)...${C_RESET}"
 cp "$APP_DIR/backend/side-package.json" "$APP_DIR/backend/package.json"
-(cd "$APP_DIR/backend" && run_low_priority npm install --omit=dev --no-audit --no-fund --prefer-offline)
+if ! node -e "require('$APP_DIR/backend/node_modules/better-sqlite3'); require('$APP_DIR/backend/node_modules/express'); require('$APP_DIR/backend/node_modules/dotenv'); require('$APP_DIR/backend/node_modules/jsonwebtoken');" >/dev/null 2>&1; then
+  if [ -d "/root/qnq-side-server/node_modules/better-sqlite3" ] && node -e "const D=require('/root/qnq-side-server/node_modules/better-sqlite3'); new D(':memory:').close();" >/dev/null 2>&1; then
+    mkdir -p "$APP_DIR/backend/node_modules"
+    cp -a /root/qnq-side-server/node_modules/. "$APP_DIR/backend/node_modules/"
+  else
+    (cd "$APP_DIR/backend" && run_low_priority env CFLAGS="-O1 -pipe" CXXFLAGS="-O1 -pipe" MAKEFLAGS="-j1" npm install --omit=dev --no-audit --no-fund --prefer-offline)
+  fi
+fi
 
-echo "${C_TEAL}▸ [3/4] Installing frontend dependencies & building Next.js (1-worker low-RAM mode)...${C_RESET}"
-(cd "$APP_DIR" && run_low_priority env NODE_OPTIONS="--max-old-space-size=512" UV_THREADPOOL_SIZE=1 npm install --no-audit --no-fund --prefer-offline && run_low_priority npm run build:lowram)
+echo "${C_TEAL}▸ [3/4] Building Next.js frontend (1-worker low-RAM mode)...${C_RESET}"
+if [ ! -d "$APP_DIR/node_modules/next" ]; then
+  (cd "$APP_DIR" && run_low_priority env NODE_OPTIONS="--max-old-space-size=512" UV_THREADPOOL_SIZE=1 npm install --no-audit --no-fund --prefer-offline)
+fi
+(cd "$APP_DIR" && run_low_priority npm run build:lowram)
 
 echo "${C_TEAL}▸ [4/4] Reloading PM2 services...${C_RESET}"
 pm2 startOrReload "$APP_DIR/ecosystem.config.cjs" --update-env

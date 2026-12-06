@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import http from 'node:http';
+import { upstreamRequest } from './upstream-fetch';
 import {
   DEMO_ADMIN_PATH,
   computePanelGateToken,
@@ -91,4 +93,24 @@ test('getMainServerOrigin supports dedicated-port mode and explicit ADMIN_BACKEN
     getMainServerOrigin('https://shared.example.com/custom-api', { ADMIN_BACKEND_ORIGIN: 'https://qnq-panel.example.com/' }),
     'https://qnq-panel.example.com'
   );
+});
+
+test('upstreamRequest succeeds on port 6000 (bypassing Undici WHATWG bad-port block)', async () => {
+  const srv = http.createServer((req, res) => {
+    res.writeHead(200, {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Set-Cookie': 'qnq_side_admin_sess=ok; Path=/; HttpOnly'
+    });
+    res.end(`<html><body>Control Panel OK at ${req.url}</body></html>`);
+  });
+
+  await new Promise<void>((resolve) => srv.listen(6000, '127.0.0.1', () => resolve()));
+  try {
+    const res = await upstreamRequest('http://127.0.0.1:6000/cp-6e8453d3c809');
+    assert.equal(res.status, 200);
+    assert.match(res.text(), /Control Panel OK at \/cp-6e8453d3c809/);
+    assert.ok(res.headers['set-cookie']);
+  } finally {
+    await new Promise<void>((resolve) => srv.close(() => resolve()));
+  }
 });

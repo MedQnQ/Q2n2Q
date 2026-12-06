@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { upstreamRequest } from '@/lib/upstream-fetch';
 
 const ROUTES: Record<string, string> = {
   courses: '/courses',
@@ -55,13 +56,7 @@ async function handleRequest(req: NextRequest) {
       headers['Authorization'] = authHeader;
     }
 
-    const options: RequestInit = {
-      method: req.method,
-      headers,
-      cache: 'no-store',
-      signal: AbortSignal.timeout(8000)
-    };
-
+    let bodyStr: string | undefined;
     if (req.method === 'POST') {
       let bodyObj: Record<string, any> = {};
       try {
@@ -69,11 +64,16 @@ async function handleRequest(req: NextRequest) {
       } catch {
         bodyObj = {};
       }
-      options.body = JSON.stringify({ ...bodyObj, clientIp, userAgent });
+      bodyStr = JSON.stringify({ ...bodyObj, clientIp, userAgent });
     }
 
-    const response = await fetch(`${BACKEND_URL}${targetPath}`, options);
-    const text = await response.text();
+    const response = await upstreamRequest(`${BACKEND_URL}${targetPath}`, {
+      method: req.method,
+      headers,
+      body: bodyStr,
+      timeoutMs: 8000
+    });
+    const text = response.text();
     let data: any;
     try {
       data = text ? JSON.parse(text) : {};

@@ -49,7 +49,7 @@ copyDirFiltered(path.join(repoRoot, 'components'), path.join(backupRoot, 'compon
 const libDest = path.join(backupRoot, 'lib');
 cleanDir(libDest);
 fs.mkdirSync(libDest, { recursive: true });
-for (const file of ['i18n.ts', 'qnq-context.tsx', 'qnq-utils.ts', 'server-mode.ts', 'types.ts']) {
+for (const file of ['i18n.ts', 'qnq-context.tsx', 'qnq-utils.ts', 'server-mode.ts', 'types.ts', 'upstream-fetch.ts']) {
   const srcFile = path.join(repoRoot, 'lib', file);
   if (fs.existsSync(srcFile)) {
     fs.copyFileSync(srcFile, path.join(libDest, file));
