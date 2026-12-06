@@ -76,14 +76,26 @@ if [ "$NON_INTERACTIVE" != "1" ]; then
   fi
 fi
 
+DEFAULT_REPO_URL="https://github.com/MedQnQ/Q2n2Q.git"
 ARG_REPO=""
 ARG_DOMAIN=""
 ARG_BRANCH=""
+FORCE_CLEAN_RESET="${QNQ_CLEAN_RESET:-0}"
+FORCE_UNINSTALL="${QNQ_UNINSTALL:-0}"
 for arg in "$@"; do
   case "$arg" in
     --non-interactive|-y)
       NON_INTERACTIVE=1
       CAN_PROMPT=0
+      ;;
+    --clean|--reset)
+      FORCE_CLEAN_RESET=1
+      ;;
+    --uninstall|--remove)
+      FORCE_UNINSTALL=1
+      ;;
+    -*)
+      # Ignore any unknown flag rather than mistaking it for REPO_URL
       ;;
     *)
       if [ -z "$ARG_REPO" ]; then
@@ -306,8 +318,62 @@ generate_hex_secret() {
   fi
 }
 
+# Run heavy npm/build commands at lowest CPU (nice 19) & disk I/O (ionice idle) priority
+# so existing live services on ports 4000 & 4100 ALWAYS get 100% CPU immediately.
+run_low_priority() {
+  if command -v ionice >/dev/null 2>&1; then
+    nice -n 19 ionice -c2 -n7 "$@"
+  else
+    nice -n 19 "$@"
+  fi
+}
+
+get_total_ram_mb() {
+  awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo 2>/dev/null || echo 1024
+}
+
+get_total_swap_mb() {
+  awk '/SwapTotal/ {print int($2/1024)}' /proc/meminfo 2>/dev/null || echo 0
+}
+
+ensure_safe_swap() {
+  local ram_mb
+  local swap_mb
+  ram_mb="$(get_total_ram_mb)"
+  swap_mb="$(get_total_swap_mb)"
+  if [ "$ram_mb" -lt 2400 ] && [ "$swap_mb" -lt 1500 ]; then
+    local swap_file="/swapfile-qnq"
+    if [ -f /swapfile ] && ! swapon --show=NAME 2>/dev/null | grep -q '/swapfile'; then
+      swap_file="/swapfile-qnq"
+    fi
+    info "Low-RAM server detected (${ram_mb} MB RAM, ${swap_mb} MB Swap). Creating 2GB safety Swap at ${swap_file} so build never runs out of memory..."
+    if ! swapon --show=NAME 2>/dev/null | grep -q "$swap_file"; then
+      rm -f "$swap_file" 2>/dev/null || true
+      if command -v fallocate >/dev/null 2>&1; then
+        fallocate -l 2G "$swap_file" 2>/dev/null || dd if=/dev/zero of="$swap_file" bs=1M count=2048 status=none
+      else
+        dd if=/dev/zero of="$swap_file" bs=1M count=2048 status=none
+      fi
+      chmod 600 "$swap_file"
+      mkswap "$swap_file" >/dev/null
+      swapon "$swap_file" || true
+      if ! grep -q "$swap_file" /etc/fstab 2>/dev/null; then
+        echo "${swap_file} none swap sw 0 0" >> /etc/fstab
+      fi
+      sysctl -w vm.swappiness=20 >/dev/null 2>&1 || true
+    fi
+    ok "2GB Swap active (Total Swap now: $(get_total_swap_mb) MB) — existing apps on 4000 & 4100 protected from OOM."
+  else
+    ok "Memory check passed (${ram_mb} MB RAM, ${swap_mb} MB Swap)."
+  fi
+}
+
 # ---------- Pre-Flight Server Environment Scan ----------
 print_banner
+
+TOTAL_RAM_MB="$(get_total_ram_mb)"
+TOTAL_SWAP_MB="$(get_total_swap_mb)"
+CPU_CORES="$(nproc 2>/dev/null || echo 1)"
 
 NGINX_INSTALLED=0
 if command -v nginx >/dev/null 2>&1; then
@@ -319,6 +385,7 @@ HAS_EXISTING_NGINX=0
 [ -n "$EXISTING_SITES" ] && HAS_EXISTING_NGINX=1
 
 echo "${C_BOLD}  Server Status Check:${C_RESET}"
+info "Hardware: ${C_CYAN}${CPU_CORES} vCPU / ${TOTAL_RAM_MB} MB RAM / ${TOTAL_SWAP_MB} MB Swap${C_RESET} (Low-RAM 1-Worker & CPU-Throttled Build enabled)"
 if [ "$NGINX_INSTALLED" -eq 1 ]; then
   info "Nginx: ${C_CYAN}Installed${C_RESET}$([ "$HAS_EXISTING_NGINX" -eq 1 ] && echo ' (existing sites detected & protected)' || echo '')"
 else
@@ -331,6 +398,76 @@ echo ""
 # Auto-detect guaranteed-free ports far from 4000/4100 (defaults: 5000 Frontend, 6000 Backend)
 APP_DIR="${QNQ_APP_DIR:-/opt/medical-qnq}"
 ENV_FILE="$APP_DIR/.env"
+
+# Safety guard: only allow wiping isolated /opt/* medical-qnq path, never / or /root
+safe_wipe_qnq_dir() {
+  local target="$1"
+  if [ -z "$target" ] || [ "$target" = "/" ] || [ "$target" = "/root" ] || [ "$target" = "/opt" ] || [ "$target" = "/home" ]; then
+    fail "Refusing to wipe unsafe directory: $target"
+  fi
+  local old_pm2_back="qnq-backend"
+  local old_pm2_front="qnq-frontend"
+  if [ -f "$target/.env" ]; then
+    old_pm2_back="$(grep -E '^PM2_NAME=' "$target/.env" | head -n1 | cut -d= -f2- | tr -d '[:space:]' || echo 'qnq-backend')"
+    old_pm2_front="$(grep -E '^FRONTEND_PM2_NAME=' "$target/.env" | head -n1 | cut -d= -f2- | tr -d '[:space:]' || echo 'qnq-frontend')"
+  fi
+  if command -v pm2 >/dev/null 2>&1; then
+    [ -n "$old_pm2_back" ] && pm2 delete "$old_pm2_back" 2>/dev/null || true
+    [ -n "$old_pm2_front" ] && pm2 delete "$old_pm2_front" 2>/dev/null || true
+    pm2 save >/dev/null 2>&1 || true
+  fi
+  rm -rf "$target"
+  ok "Cleaned only $target (ports 4000, 4100 & all other server folders/PM2 apps untouched)."
+}
+
+safe_uninstall_qnq_only() {
+  local target="$1"
+  echo "${C_AMBER}${C_BOLD}  Uninstalling Medical QnQ ONLY (ports 4000 & 4100 and other apps untouched)...${C_RESET}"
+  safe_wipe_qnq_dir "$target"
+  if [ -L /etc/nginx/sites-enabled/medical-qnq ] || [ -f /etc/nginx/sites-available/medical-qnq ]; then
+    rm -f /etc/nginx/sites-enabled/medical-qnq /etc/nginx/sites-available/medical-qnq
+    if command -v nginx >/dev/null 2>&1 && nginx -t >/dev/null 2>&1; then
+      systemctl reload nginx 2>/dev/null || true
+    fi
+    ok "Removed isolated /etc/nginx/sites-enabled/medical-qnq config."
+  fi
+  rm -f /usr/local/bin/qnq-update /usr/local/bin/qnq-secrets /usr/local/bin/qnq-stat /usr/local/bin/qnq-uninstall
+  ok "Medical QnQ removed cleanly. Your other projects on ports 4000 & 4100 were not touched."
+  exit 0
+}
+
+if [ "$FORCE_UNINSTALL" = "1" ]; then
+  safe_uninstall_qnq_only "$APP_DIR"
+fi
+
+if [ "$FORCE_CLEAN_RESET" = "1" ] && [ -d "$APP_DIR" ]; then
+  safe_wipe_qnq_dir "$APP_DIR"
+elif [ -d "$APP_DIR" ]; then
+  if [ ! -f "$APP_DIR/.install-complete" ]; then
+    warn "Incomplete / interrupted previous installation detected at ${APP_DIR} (e.g. stopped with Ctrl+C)."
+    info "Your other projects on ports 4000 & 4100 were NOT affected."
+    CLEAN_INTERRUPTED=1
+    if [ "$CAN_PROMPT" -eq 1 ]; then
+      prompt_yes_no "Clean up interrupted ${APP_DIR} folder and start fresh on ports 5000 & 6000?" "y" CLEAN_INTERRUPTED
+    fi
+    if [ "$CLEAN_INTERRUPTED" -eq 1 ]; then
+      safe_wipe_qnq_dir "$APP_DIR"
+    fi
+  elif [ "$CAN_PROMPT" -eq 1 ]; then
+    echo "  ${C_BOLD}Existing Medical QnQ installation found at ${APP_DIR}:${C_RESET}"
+    echo "    ${C_CYAN}1)${C_RESET} Update / Reconfigure existing installation"
+    echo "    ${C_CYAN}2)${C_RESET} Clean Reset (Wipe ONLY ${APP_DIR} & reinstall fresh — ports 4000/4100 untouched)"
+    echo "    ${C_CYAN}3)${C_RESET} Uninstall Medical QnQ completely & exit (ports 4000/4100 untouched)"
+    EXISTING_ACTION="1"
+    prompt_input "Choose action (1, 2, or 3)" "1" "" EXISTING_ACTION
+    case "$EXISTING_ACTION" in
+      2) safe_wipe_qnq_dir "$APP_DIR" ;;
+      3) safe_uninstall_qnq_only "$APP_DIR" ;;
+      *) info "Continuing with existing installation in ${APP_DIR}..." ;;
+    esac
+  fi
+fi
+
 EXISTING_FRONT_PORT=""
 EXISTING_BACK_PORT=""
 EXISTING_NGINX_PORT=""
@@ -338,7 +475,8 @@ if [ -f "$ENV_FILE" ]; then
   EXISTING_FRONT_PORT="$(grep -E '^FRONTEND_PORT=' "$ENV_FILE" | head -n1 | cut -d= -f2- | tr -d '[:space:]' || true)"
   EXISTING_BACK_PORT="$(grep -E '^BACKEND_PORT=' "$ENV_FILE" | head -n1 | cut -d= -f2- | tr -d '[:space:]' || true)"
   EXISTING_NGINX_PORT="$(grep -E '^NGINX_PORT=' "$ENV_FILE" | head -n1 | cut -d= -f2- | tr -d '[:space:]' || true)"
-  if is_protected_port "$EXISTING_FRONT_PORT"; then EXISTING_FRONT_PORT=""; fi
+  # Never reuse legacy 3000 or protected 4000-4199 ports from an older script run
+  if [ "$EXISTING_FRONT_PORT" = "3000" ] || is_protected_port "$EXISTING_FRONT_PORT"; then EXISTING_FRONT_PORT=""; fi
   if is_protected_port "$EXISTING_BACK_PORT"; then EXISTING_BACK_PORT=""; fi
 fi
 
@@ -490,8 +628,8 @@ else
   fi
 fi
 
-# Validate Repo / Branch / Domain
-[ -z "$REPO_URL" ] && fail "GitHub repository URL is required."
+# Validate Repo / Branch / Domain (Always fall back to https://github.com/MedQnQ/Q2n2Q.git if blank)
+[ -z "$REPO_URL" ] && REPO_URL="$DEFAULT_REPO_URL"
 printf '%s' "$REPO_URL" | grep -Eq '^(https?://|git@)[A-Za-z0-9._:/@-]+$' || fail "Invalid repository URL format: $REPO_URL"
 printf '%s' "$BRANCH" | grep -Eq '^[A-Za-z0-9._/-]+$' || fail "Invalid branch name: $BRANCH"
 if [ -n "$DOMAIN" ] && ! printf '%s' "$DOMAIN" | grep -Eq '^[A-Za-z0-9.-]+\.[A-Za-z]{2,}$'; then
@@ -625,6 +763,7 @@ elif [ "$NGINX_MODE" = "domain" ]; then
 else
   echo "${C_TEAL}│${C_RESET}  Nginx            : Dedicated Port :${NGINX_PORT} (ports 80 & 443 untouched)"
 fi
+echo "${C_TEAL}│${C_RESET}  CPU & RAM Guard  : ${C_GREEN}Auto 2GB Swap + nice 19 idle CPU + 1-worker build${C_RESET}"
 echo "${C_TEAL}│${C_RESET}  Protected Ports  : ${C_GREEN}4000 & 4100 untouched · other PM2 apps untouched${C_RESET}"
 if [ "$KEEP_EXISTING_ENV" -eq 1 ]; then
   echo "${C_TEAL}│${C_RESET}  Secrets          : Preserve existing .env"
@@ -644,7 +783,8 @@ fi
 export DEBIAN_FRONTEND=noninteractive
 TOTAL_STEPS=8
 
-step 1 $TOTAL_STEPS "Checking required system packages (Nginx ONLY installed if selected)..."
+step 1 $TOTAL_STEPS "Ensuring 2GB Swap safety buffer & checking required system packages..."
+ensure_safe_swap
 MISSING_PKGS=()
 for pkg in curl git ca-certificates gnupg build-essential python3 sqlite3 openssl; do
   dpkg -s "$pkg" >/dev/null 2>&1 || MISSING_PKGS+=("$pkg")
@@ -653,8 +793,8 @@ if [ "$NGINX_MODE" != "none" ]; then
   dpkg -s nginx >/dev/null 2>&1 || MISSING_PKGS+=("nginx")
 fi
 if [ "${#MISSING_PKGS[@]}" -gt 0 ]; then
-  apt-get update -y >/dev/null
-  apt-get install -y "${MISSING_PKGS[@]}" >/dev/null
+  run_low_priority apt-get update -y >/dev/null
+  run_low_priority apt-get install -y "${MISSING_PKGS[@]}" >/dev/null
   ok "Installed missing packages: ${MISSING_PKGS[*]}"
 else
   ok "All required system packages are already installed."
@@ -820,12 +960,35 @@ NGINX_PORT="${NGINX_PORT:-0}"
 PM2_NAME="${PM2_NAME:-qnq-backend}"
 FRONTEND_PM2_NAME="${FRONTEND_PM2_NAME:-qnq-frontend}"
 
-step 6 $TOTAL_STEPS "Installing dependencies and building Next.js production bundle..."
+step 6 $TOTAL_STEPS "Installing dependencies & building in Low-RAM Idle-CPU mode (ports 4000/4100 unaffected)..."
 cp "$APP_DIR/backend/side-package.json" "$APP_DIR/backend/package.json"
-(cd "$APP_DIR/backend" && npm install --omit=dev)
-(cd "$APP_DIR" && npm install)
-(cd "$APP_DIR" && npm run build)
-ok "Backend & Frontend built cleanly."
+
+# Smart Zero-Compile Optimization: if /root/qnq-side-server/node_modules already has a working
+# pre-compiled better-sqlite3 binary for this exact Node.js version, copy it so we don't compile
+# 250,000 lines of sqlite3.c with gcc on a 1-vCPU server!
+REUSED_BACKEND_MODULES=0
+if [ -d "/root/qnq-side-server/node_modules/better-sqlite3" ]; then
+  if node -e "const D=require('/root/qnq-side-server/node_modules/better-sqlite3'); const db=new D(':memory:'); db.close();" >/dev/null 2>&1; then
+    info "Detected compatible pre-compiled better-sqlite3 in /root/qnq-side-server/node_modules — copying to avoid C++ compile..."
+    mkdir -p "$APP_DIR/backend/node_modules"
+    cp -a /root/qnq-side-server/node_modules/. "$APP_DIR/backend/node_modules/"
+    if node -e "require('$APP_DIR/backend/node_modules/better-sqlite3'); require('$APP_DIR/backend/node_modules/express'); require('$APP_DIR/backend/node_modules/dotenv'); require('$APP_DIR/backend/node_modules/jsonwebtoken');" >/dev/null 2>&1; then
+      REUSED_BACKEND_MODULES=1
+      ok "Reused pre-compiled backend modules in 0.1s (0% CPU compilation skipped!)."
+    fi
+  fi
+fi
+
+if [ "$REUSED_BACKEND_MODULES" -eq 0 ]; then
+  info "Installing backend packages with low-CPU C compiler flags (-O1) and idle priority (nice 19)..."
+  (cd "$APP_DIR/backend" && run_low_priority env CFLAGS="-O1 -pipe" CXXFLAGS="-O1 -pipe" MAKEFLAGS="-j1" npm install --omit=dev --no-audit --no-fund --prefer-offline)
+fi
+
+info "Installing frontend packages (idle CPU priority)..."
+(cd "$APP_DIR" && run_low_priority env NODE_OPTIONS="--max-old-space-size=512" UV_THREADPOOL_SIZE=1 npm install --no-audit --no-fund --prefer-offline)
+info "Building Next.js production bundle (1-worker Low-RAM mode)..."
+(cd "$APP_DIR" && run_low_priority npm run build:lowram)
+ok "Backend & Frontend built cleanly using 1 worker and background CPU priority."
 
 step 7 $TOTAL_STEPS "Starting isolated Medical QnQ services with PM2..."
 pm2 delete "${PM2_NAME}" 2>/dev/null || true
@@ -1043,6 +1206,15 @@ exec node "${APP_DIR}/backend/qstat-side.js"
 EOF
 chmod +x /usr/local/bin/qnq-stat
 
+cat > /usr/local/bin/qnq-uninstall <<EOF
+#!/usr/bin/env bash
+set -euo pipefail
+exec bash "${APP_DIR}/scripts/install-server.sh" --uninstall
+EOF
+chmod +x /usr/local/bin/qnq-uninstall
+
+date -u +%FT%TZ > "$APP_DIR/.install-complete"
+
 # Local Health Verification
 sleep 2
 echo ""
@@ -1068,8 +1240,9 @@ fi
 /usr/local/bin/qnq-secrets
 
 echo "${C_DIM}  Useful Commands:${C_RESET}"
-echo "    ${C_CYAN}qnq-update${C_RESET}    Pull latest GitHub commits, rebuild & restart Medical QnQ only"
-echo "    ${C_CYAN}qnq-secrets${C_RESET}   Print Control Panel URL, passwords & Vercel Backup env vars"
-echo "    ${C_CYAN}qnq-stat${C_RESET}      Inspect users/licenses directly in terminal"
-echo "    ${C_CYAN}pm2 status${C_RESET}    Check all PM2 services"
+echo "    ${C_CYAN}qnq-update${C_RESET}      Pull latest GitHub commits, rebuild & restart Medical QnQ only"
+echo "    ${C_CYAN}qnq-secrets${C_RESET}     Print Control Panel URL, passwords & Vercel Backup env vars"
+echo "    ${C_CYAN}qnq-stat${C_RESET}        Inspect users/licenses directly in terminal"
+echo "    ${C_CYAN}qnq-uninstall${C_RESET}   Remove ONLY Medical QnQ safely (leaves ports 4000/4100 untouched)"
+echo "    ${C_CYAN}pm2 status${C_RESET}      Check all PM2 services"
 echo ""

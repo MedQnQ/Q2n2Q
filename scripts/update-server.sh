@@ -21,17 +21,25 @@ if [ ! -d "$APP_DIR/.git" ]; then
   exit 1
 fi
 
+run_low_priority() {
+  if command -v ionice >/dev/null 2>&1; then
+    nice -n 19 ionice -c2 -n7 "$@"
+  else
+    nice -n 19 "$@"
+  fi
+}
+
 echo ""
-echo "${C_TEAL}${C_BOLD}Medical QnQ · Server Update${C_RESET}"
+echo "${C_TEAL}${C_BOLD}Medical QnQ · Low-RAM Safe Server Update${C_RESET}"
 echo "${C_TEAL}▸ [1/4] Pulling latest commits from GitHub...${C_RESET}"
 git -C "$APP_DIR" pull --ff-only
 
-echo "${C_TEAL}▸ [2/4] Updating backend dependencies...${C_RESET}"
+echo "${C_TEAL}▸ [2/4] Updating backend dependencies (idle CPU priority)...${C_RESET}"
 cp "$APP_DIR/backend/side-package.json" "$APP_DIR/backend/package.json"
-(cd "$APP_DIR/backend" && npm install --omit=dev)
+(cd "$APP_DIR/backend" && run_low_priority npm install --omit=dev --no-audit --no-fund --prefer-offline)
 
-echo "${C_TEAL}▸ [3/4] Installing frontend dependencies & building Next.js...${C_RESET}"
-(cd "$APP_DIR" && npm install && npm run build)
+echo "${C_TEAL}▸ [3/4] Installing frontend dependencies & building Next.js (1-worker low-RAM mode)...${C_RESET}"
+(cd "$APP_DIR" && run_low_priority env NODE_OPTIONS="--max-old-space-size=512" UV_THREADPOOL_SIZE=1 npm install --no-audit --no-fund --prefer-offline && run_low_priority npm run build:lowram)
 
 echo "${C_TEAL}▸ [4/4] Reloading PM2 services...${C_RESET}"
 pm2 startOrReload "$APP_DIR/ecosystem.config.cjs" --update-env

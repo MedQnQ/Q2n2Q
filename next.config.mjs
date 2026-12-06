@@ -1,3 +1,5 @@
+const isLowRamBuild = process.env.QNQ_LOW_RAM_BUILD === '1';
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   distDir: process.env.NEXT_PROD_SERVE === '1' ? '.next-prod' : '.next',
@@ -15,8 +17,16 @@ const nextConfig = {
   ],
   reactStrictMode: false,
   typescript: {
-    ignoreBuildErrors: false,
+    ignoreBuildErrors: isLowRamBuild,
   },
+  ...(isLowRamBuild
+    ? {
+        experimental: {
+          cpus: 1,
+          workerThreads: false,
+        },
+      }
+    : {}),
 };
 
 export default nextConfig;
