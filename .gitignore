@@ -11,7 +11,9 @@ node_modules/
 *.sqlite-shm
 backups/
 qdata/
+data/
 *.md
+!vercel-backup/README.md
 .DS_Store
 Thumbs.db
 .aistudio/

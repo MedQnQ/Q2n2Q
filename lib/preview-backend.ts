@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { getAdminPath } from './server-mode';
 
 interface PreviewCourseRecord {
   slug: string;
@@ -636,9 +637,10 @@ export async function handlePreviewProxy(req: NextRequest, action: string | null
   if (action === 'courses') {
     return NextResponse.json({
       isPreviewBackend: true,
+      demoAdminPath: getAdminPath(process.env),
       courses: coursesList,
-      broadcast: '',
-      loginBanner: ''
+      broadcast: previewBroadcast,
+      loginBanner: previewLoginBanner
     });
   }
 
@@ -899,6 +901,34 @@ let previewAdminRows: any[] = [
   }
 ];
 
+const previewLockedCourses = new Set<string>();
+const previewCourseRawMap: Record<string, string> = {};
+const previewLogs: any[] = [
+  {
+    id: 1,
+    logged_at: new Date().toISOString().replace('T', ' ').slice(0, 19),
+    username: '140211400',
+    course: 'pulmonology-tehran-fa',
+    ip: '127.0.0.1 [LOGIN_OK]',
+    user_agent: 'Chrome / Dev Preview'
+  },
+  {
+    id: 2,
+    logged_at: new Date(Date.now() - 3600000 * 2).toISOString().replace('T', ' ').slice(0, 19),
+    username: '140222801',
+    course: 'oralpath-tehran-fa',
+    ip: '127.0.0.1 [REGISTERED]',
+    user_agent: 'Safari / iOS'
+  }
+];
+const previewBackups: { name: string; sizeKb: number; mtime: string }[] = [
+  {
+    name: 'qnq_side_demo_backup.sqlite',
+    sizeKb: 128,
+    mtime: new Date().toISOString()
+  }
+];
+
 export async function handlePreviewAdminApi(req: NextRequest, subPath: string): Promise<NextResponse> {
   let body: any = {};
   if (req.method === 'POST') {
@@ -914,11 +944,12 @@ export async function handlePreviewAdminApi(req: NextRequest, subPath: string): 
     return NextResponse.json({ ok: true });
   }
   if (subPath === 'overview') {
-    const courses = Object.values(PREVIEW_COURSES).map(c => ({
+    const courses = Object.values(PREVIEW_COURSES).map((c, idx) => ({
       slug: c.slug,
       qCount: c.qdata.questions.length,
-      sizeKb: '18.4',
-      locked: false
+      sizeKb: 18 + idx * 4,
+      mtimeMs: Date.now() - idx * 86400000,
+      locked: previewLockedCourses.has(c.slug)
     }));
     return NextResponse.json({
       ok: true,
@@ -926,120 +957,254 @@ export async function handlePreviewAdminApi(req: NextRequest, subPath: string): 
       loginBanner: previewLoginBanner,
       stats: {
         onlineNow: previewAdminRows.filter(r => r.is_online_now === 1).length,
-        active: previewAdminRows.filter(r => r.user !== '--- FREE ---').length,
-        unused: previewAdminRows.filter(r => r.user === '--- FREE ---').length,
-        totalLogins: 25,
-        blockedAttempts: 0
+        active: previewAdminRows.filter(r => r.status === 'ACTIVE').length,
+        unused: previewAdminRows.filter(r => r.status === 'UNUSED').length,
+        registeredPass: previewAdminRows.filter(r => Number(r.has_password) === 1).length,
+        totalLogins: 25 + previewLogs.length,
+        blockedAttempts: previewLogs.filter(l => String(l.ip || '').includes('BLOCKED')).length
       },
       health: {
-        cpuPct: '4.2',
-        ramText: '64MB / 2GB',
-        usedMemPct: '12',
+        cpuPct: 4,
+        ramText: '0.4/2.0 GB',
+        usedMemPct: 21,
         diskPct: '18%',
-        uptime: 'Demo Preview'
+        uptime: '3d 14h'
       },
       todayAnalytics: {
+        dateTehran: new Date().toISOString().slice(0, 10),
         todayLogins: 14,
         todayUniqueUsers: 2,
         todayRegistrations: 1,
         todayBlocked: 0,
-        todayByCourse: courses.map((c, i) => ({ course: c.slug, cnt: 6 - i * 2, uniq: 2 })),
-        hourlyActivity: [0, 0, 0, 0, 0, 0, 0, 1, 2, 3, 2, 1, 2, 3, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+        todayByCourse: courses.map((c, i) => ({
+          course: c.slug,
+          logins: Math.max(2, 8 - i * 2),
+          uniqueUsers: Math.max(1, 3 - i),
+          cnt: Math.max(2, 8 - i * 2),
+          uniq: Math.max(1, 3 - i)
+        })),
+        hourly: [0, 0, 0, 0, 0, 0, 1, 2, 4, 6, 5, 3, 4, 7, 5, 3, 2, 4, 6, 3, 2, 1, 0, 0],
+        hourlyActivity: [0, 0, 0, 0, 0, 0, 1, 2, 4, 6, 5, 3, 4, 7, 5, 3, 2, 4, 6, 3, 2, 1, 0, 0]
       },
       rows: previewAdminRows,
       courses,
-      logs: [
-        {
-          id: 1,
-          created_at: new Date().toISOString(),
-          username: '140211400',
-          course: 'pulmonology-tehran-fa',
-          action: 'LOGIN_OK',
-          ip: '127.0.0.1',
-          device_label: 'Chrome / AI Studio Preview'
-        }
-      ],
-      backups: [
-        {
-          name: 'qnq_side_demo_backup.sqlite',
-          sizeKb: '128.0',
-          mtime: new Date().toISOString()
-        }
-      ]
+      logs: previewLogs,
+      backups: previewBackups
     });
   }
+
+  if (subPath === 'ui-generate') {
+    const count = Math.min(50, Math.max(1, Number(body.count) || 1));
+    const course = String(body.course || 'ALL').trim().toLowerCase();
+    const days = Number(body.days) || 0;
+    const preUser = String(body.username || '').trim().toLowerCase() || '';
+    const note = String(body.note || '').trim();
+    const expiresAt = days > 0 ? new Date(Date.now() + days * 86400000).toISOString().replace('T', ' ').slice(0, 19) : null;
+    const prefix = course === 'all' ? 'ALL' : course.slice(0, 3).toUpperCase();
+    const generated: string[] = [];
+    for (let i = 0; i < count; i++) {
+      const code = `${prefix}-${Math.random().toString(16).slice(2, 8).toUpperCase()}-${Math.random().toString(16).slice(2, 8).toUpperCase()}`;
+      generated.push(code);
+      previewAdminRows.unshift({
+        license: code,
+        course,
+        user: preUser || '--- FREE ---',
+        note,
+        full_name: '',
+        major: '',
+        term: '',
+        referral_code: '',
+        my_referral_code: preUser ? `QNQ-${Math.floor(10000 + Math.random() * 89999)}` : '',
+        referred_count: 0,
+        status: preUser ? 'ACTIVE' : 'UNUSED',
+        is_online_now: 0,
+        has_password: 0,
+        used_devices: 0,
+        max_devices: course === 'all' ? 0 : Number(body.maxDevices ?? 1),
+        logins: 0,
+        last_login: null,
+        last_online: null,
+        expires_at: expiresAt,
+        progress_answered: 0,
+        progress_correct: 0,
+        progress_wrong: 0,
+        progress_saved: 0,
+        progress_exams: 0,
+        user_has_all: course === 'all' ? 1 : 0,
+        user_courses: course === 'all' ? Object.keys(PREVIEW_COURSES) : [course]
+      });
+    }
+    return NextResponse.json({ ok: true, course, licenses: generated });
+  }
+
+  if (subPath === 'ui-user-history') {
+    const username = req.nextUrl.searchParams.get('username') || '';
+    const license = req.nextUrl.searchParams.get('license') || '';
+    const row = previewAdminRows.find(r => r.license === license || r.user === username);
+    return NextResponse.json({
+      users: row ? [{
+        username: row.user,
+        course: row.course,
+        full_name: row.full_name,
+        major: row.major,
+        term: row.term,
+        referral_code: row.referral_code,
+        my_referral_code: row.my_referral_code,
+        devices: row.used_devices ? '["preview-device-1"]' : '[]',
+        last_device_reset: row.last_device_reset || null,
+        last_seen: row.last_online || new Date().toISOString()
+      }] : [],
+      logs: previewLogs.filter(l => !username || l.username === username),
+      progress: []
+    });
+  }
+
+  if (subPath === 'ui-pm2-logs' || subPath === 'ui-logs') {
+    return NextResponse.json({
+      ok: true,
+      outLog: '[PM2 Preview] Medical QnQ Side Server running in Dev Demo Preview mode.\n[HTTP] GET /courses 200 1.4ms\n[HTTP] POST /sync-progress 200 2.1ms',
+      errLog: 'No errors recorded.'
+    });
+  }
+
+  if (subPath === 'ui-course-raw') {
+    const slug = req.nextUrl.searchParams.get('slug') || '';
+    const cObj = PREVIEW_COURSES[slug];
+    if (!cObj) return NextResponse.json({ error: 'File not found' }, { status: 404 });
+    const raw = previewCourseRawMap[slug] || `window.QDATA = ${JSON.stringify(cObj.qdata, null, 2)};\n`;
+    if (req.nextUrl.searchParams.get('download') === '1') {
+      return new NextResponse(raw, {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/javascript; charset=utf-8',
+          'Content-Disposition': `attachment; filename="${slug}.js"`
+        }
+      });
+    }
+    return NextResponse.json({ slug, content: raw });
+  }
+
+  if (subPath === 'ui-upload-course') {
+    const filename = String(body.filename || '').toLowerCase();
+    const content = String(body.content || '');
+    if (!filename.endsWith('.js') || !content) {
+      return NextResponse.json({ error: 'Only valid .js files allowed' }, { status: 400 });
+    }
+    const slug = filename.replace(/\.js$/i, '');
+    previewCourseRawMap[slug] = content;
+    const qCount = PREVIEW_COURSES[slug]?.qdata?.questions?.length || 1;
+    return NextResponse.json({ ok: true, filename, qCount });
+  }
+
+  if (subPath === 'ui-delete-course') {
+    return NextResponse.json({ ok: true });
+  }
+
+  if (subPath === 'ui-create-backup-now') {
+    const name = `manual_backup_${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}.sqlite`;
+    previewBackups.unshift({ name, sizeKb: 132, mtime: new Date().toISOString() });
+    return NextResponse.json({ ok: true, name });
+  }
+
+  if (subPath === 'ui-restore-backup' || subPath === 'ui-import-db') {
+    return NextResponse.json({ ok: true });
+  }
+
+  if (subPath === 'ui-backup-db') {
+    return new NextResponse('SQLite format 3\0 (Demo Preview Snapshot)', {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/octet-stream',
+        'Content-Disposition': `attachment; filename="qnq_side_demo_${new Date().toISOString().slice(0, 10)}.sqlite"`
+      }
+    });
+  }
+
   if (subPath === 'ui-action') {
     const act = body.action;
     if (act === 'set_broadcast') {
-      previewBroadcast = String(body.message || '').trim();
+      previewBroadcast = String(body.text ?? body.message ?? '').trim();
       return NextResponse.json({ ok: true, broadcast: previewBroadcast });
     }
     if (act === 'set_login_banner') {
-      previewLoginBanner = String(body.message || '').trim();
+      previewLoginBanner = String(body.text ?? body.message ?? '').trim();
       return NextResponse.json({ ok: true, loginBanner: previewLoginBanner });
     }
-    if (act === 'generate') {
-      const count = Math.min(50, Math.max(1, Number(body.count) || 1));
-      const course = body.course || 'ALL';
-      const generated: string[] = [];
-      for (let i = 0; i < count; i++) {
-        const code = `${course.slice(0, 4).toUpperCase()}-DEMO-${Math.floor(100000 + Math.random() * 900000)}`;
-        generated.push(code);
-        previewAdminRows.unshift({
-          license: code,
-          course,
-          user: '--- FREE ---',
-          full_name: '',
-          major: '',
-          term: '',
-          referral_code: '',
-          my_referral_code: '',
-          referred_count: 0,
-          status: 'UNUSED',
-          is_online_now: 0,
-          has_password: 0,
-          used_devices: 0,
-          max_devices: course === 'ALL' ? 0 : Number(body.maxDevices || 1),
-          logins: 0,
-          last_login: null,
-          last_online: null,
-          expires_at: body.expiresAt || null,
-          progress_answered: 0,
-          progress_correct: 0,
-          progress_wrong: 0,
-          progress_saved: 0,
-          progress_exams: 0,
-          user_has_all: course === 'ALL' ? 1 : 0,
-          user_courses: course === 'ALL' ? Object.keys(PREVIEW_COURSES) : [course]
-        });
-      }
-      return NextResponse.json({ ok: true, codes: generated });
+    if (act === 'toggle_course_lock') {
+      const slug = String(body.slug || '').trim().toLowerCase();
+      if (previewLockedCourses.has(slug)) previewLockedCourses.delete(slug);
+      else previewLockedCourses.add(slug);
+      return NextResponse.json({ ok: true, locked: previewLockedCourses.has(slug) });
     }
     if (act === 'edit_row') {
       const idx = previewAdminRows.findIndex(r => r.license === body.license);
       if (idx !== -1) {
+        const nextUser = String(body.newUser || body.username || '').trim() || previewAdminRows[idx].user || '--- FREE ---';
         previewAdminRows[idx] = {
           ...previewAdminRows[idx],
-          user: body.username || '--- FREE ---',
+          user: nextUser,
+          note: body.note ?? previewAdminRows[idx].note,
           full_name: body.fullName ?? previewAdminRows[idx].full_name,
           major: body.major ?? previewAdminRows[idx].major,
           term: body.term ?? previewAdminRows[idx].term,
           referral_code: body.referralCode ?? previewAdminRows[idx].referral_code,
-          my_referral_code: body.myReferralCode ?? previewAdminRows[idx].my_referral_code,
-          expires_at: body.expiresAt || null
+          max_devices: body.maxDevices ?? previewAdminRows[idx].max_devices,
+          expires_at: body.expiresAt ?? null,
+          has_password: body.clearPassword ? 0 : (body.newPassword ? 1 : previewAdminRows[idx].has_password),
+          user_has_all: typeof body.grantAllCourses === 'boolean' ? (body.grantAllCourses ? 1 : 0) : previewAdminRows[idx].user_has_all,
+          user_courses: Array.isArray(body.selectedCourses) ? body.selectedCourses : previewAdminRows[idx].user_courses,
+          status: nextUser !== '--- FREE ---' && previewAdminRows[idx].status === 'UNUSED' ? 'ACTIVE' : previewAdminRows[idx].status
         };
+      }
+      return NextResponse.json({ ok: true });
+    }
+    if (act === 'extend_ttl') {
+      const row = previewAdminRows.find(r => r.license === body.license);
+      if (row) {
+        const base = row.expires_at ? new Date(row.expires_at).getTime() : Date.now();
+        row.expires_at = new Date(Math.max(base, Date.now()) + (Number(body.days) || 7) * 86400000).toISOString().replace('T', ' ').slice(0, 19);
+      }
+      return NextResponse.json({ ok: true });
+    }
+    if (act === 'ban' || act === 'unban' || act === 'reset' || act === 'clear_password' || act === 'delete') {
+      const idx = previewAdminRows.findIndex(r => r.license === body.license);
+      if (idx !== -1) {
+        if (act === 'ban') previewAdminRows[idx].status = 'BANNED';
+        if (act === 'unban') previewAdminRows[idx].status = previewAdminRows[idx].user === '--- FREE ---' ? 'UNUSED' : 'ACTIVE';
+        if (act === 'reset') previewAdminRows[idx].used_devices = 0;
+        if (act === 'clear_password') previewAdminRows[idx].has_password = 0;
+        if (act === 'delete') previewAdminRows.splice(idx, 1);
+      }
+      return NextResponse.json({ ok: true });
+    }
+    if (act === 'purge_unused') {
+      const before = previewAdminRows.length;
+      previewAdminRows = previewAdminRows.filter(r => r.status !== 'UNUSED');
+      return NextResponse.json({ ok: true, deleted: before - previewAdminRows.length });
+    }
+    if (act === 'clear_old_logs') {
+      return NextResponse.json({ ok: true, deleted: 0 });
+    }
+    if (act === 'bulk' && Array.isArray(body.licenses)) {
+      const sub = body.subAction;
+      for (const lic of body.licenses) {
+        const idx = previewAdminRows.findIndex(r => r.license === lic);
+        if (idx === -1) continue;
+        if (sub === 'reset') previewAdminRows[idx].used_devices = 0;
+        if (sub === 'clear_pass') previewAdminRows[idx].has_password = 0;
+        if (sub === 'ban') previewAdminRows[idx].status = 'BANNED';
+        if (sub === 'unban') previewAdminRows[idx].status = previewAdminRows[idx].user === '--- FREE ---' ? 'UNUSED' : 'ACTIVE';
+        if (sub === 'extend7' || sub === 'extend30') {
+          const days = sub === 'extend30' ? 30 : 7;
+          previewAdminRows[idx].expires_at = new Date(Date.now() + days * 86400000).toISOString().replace('T', ' ').slice(0, 19);
+        }
+        if (sub === 'delete') previewAdminRows.splice(idx, 1);
       }
       return NextResponse.json({ ok: true });
     }
     return NextResponse.json({ ok: true });
   }
-  if (subPath === 'ui-logs') {
-    return NextResponse.json({
-      ok: true,
-      outLog: '[PM2 Preview] Medical QnQ Side Server running in Demo Preview mode on port 3000.',
-      errLog: 'No errors recorded.'
-    });
-  }
+
   return NextResponse.json({ ok: true });
 }
 

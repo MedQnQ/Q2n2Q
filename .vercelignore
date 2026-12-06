@@ -3,6 +3,9 @@ node_modules/
 .next-dev/
 .next-prod/
 backend/
+scripts/
+data/
+ecosystem.config.cjs
 qdata/
 *.md
 vite.config.*

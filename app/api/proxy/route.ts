@@ -1,5 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { handlePreviewProxy } from '@/lib/preview-backend';
+import {
+  getBackendBaseUrl,
+  isDemoPreviewMode,
+  isSingleServerMode
+} from '@/lib/server-mode';
 
 const ROUTES: Record<string, string> = {
   courses: '/courses',
@@ -15,18 +20,18 @@ const ROUTES: Record<string, string> = {
 };
 
 async function handleRequest(req: NextRequest) {
-  const BACKEND_URL = process.env.SIDE_BACKEND_URL || process.env.UBUNTU_BACKEND_URL || process.env.QB_BACKEND_URL;
-  const PROXY_SECRET = process.env.VERCEL_PROXY_SECRET;
-  const isVercelProd = Boolean(process.env.VERCEL || process.env.NEXT_PUBLIC_VERCEL_ENV);
-
   const action = req.nextUrl.searchParams.get('action');
   const authHeader = req.headers.get('authorization') || '';
 
-  if (!BACKEND_URL && !isVercelProd) {
+  if (isDemoPreviewMode(process.env)) {
     return handlePreviewProxy(req, action);
   }
 
-  if (!BACKEND_URL || !PROXY_SECRET) {
+  const BACKEND_URL = getBackendBaseUrl(process.env);
+  const PROXY_SECRET = (process.env.VERCEL_PROXY_SECRET || '').trim();
+  const singleServer = isSingleServerMode(process.env);
+
+  if (!BACKEND_URL || (!PROXY_SECRET && !singleServer)) {
     return NextResponse.json(
       { error: 'Backend server is not configured (missing SIDE_BACKEND_URL / UBUNTU_BACKEND_URL or VERCEL_PROXY_SECRET)' },
       { status: 503 }
@@ -39,15 +44,18 @@ async function handleRequest(req: NextRequest) {
 
   const targetPath = ROUTES[action];
   const forwarded = req.headers.get('x-forwarded-for');
-  const clientIp = forwarded ? forwarded.split(',')[0].trim() : 'unknown';
+  const realIp = req.headers.get('x-real-ip');
+  const clientIp = forwarded ? forwarded.split(',')[0].trim() : (realIp || 'unknown');
   const userAgent = req.headers.get('user-agent') || '';
 
   try {
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
-      'x-vercel-proxy-secret': PROXY_SECRET,
       'user-agent': userAgent,
     };
+    if (PROXY_SECRET) {
+      headers['x-vercel-proxy-secret'] = PROXY_SECRET;
+    }
     if (authHeader) {
       headers['Authorization'] = authHeader;
     }
@@ -56,7 +64,7 @@ async function handleRequest(req: NextRequest) {
       method: req.method,
       headers,
       cache: 'no-store',
-      signal: AbortSignal.timeout(6000)
+      signal: AbortSignal.timeout(8000)
     };
 
     if (req.method === 'POST') {
@@ -69,8 +77,7 @@ async function handleRequest(req: NextRequest) {
       options.body = JSON.stringify({ ...bodyObj, clientIp, userAgent });
     }
 
-    const baseUrl = BACKEND_URL.replace(/\/+$/, '');
-    const response = await fetch(`${baseUrl}${targetPath}`, options);
+    const response = await fetch(`${BACKEND_URL}${targetPath}`, options);
     const text = await response.text();
     let data: any;
     try {

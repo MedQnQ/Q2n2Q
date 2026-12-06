@@ -1,4 +1,4 @@
-const V = 'med-qnq-v48';
+const V = 'medqnq-v1';
 const STATIC_ASSETS = [
   '/fonts.css',
   '/manifest.webmanifest',

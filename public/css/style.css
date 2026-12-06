@@ -521,9 +521,12 @@ html[data-qdir=rtl] .opt{line-height:1.8}
 }
 
 @media (max-width:640px){
+  .qnq-top-inner{padding:.38rem .55rem;gap:.3rem}
   .qnq-bc-root,.qnq-bc-sep{display:none}
-  .qnq-top-actions .searchbox{width:6.8rem}
-  .qnq-top-actions #top-settings-btn,.qnq-top-actions #top-logout-btn{display:none!important}
+  .qnq-bc-cur{font-size:.76rem;padding:.08rem .38rem;max-width:8.2rem}
+  .qnq-top-actions{gap:.28rem}
+  .qnq-top-actions .searchbox{width:clamp(4.8rem,25vw,6.6rem);min-width:4.4rem}
+  .qnq-top-actions #top-settings-btn{display:none!important}
 }
 
 

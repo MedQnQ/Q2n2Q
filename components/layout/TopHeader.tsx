@@ -362,7 +362,10 @@ export function TopHeader() {
     sidebarCollapsed,
     setSidebarCollapsed,
     mobileMenuOpen,
-    setMobileMenuOpen
+    setMobileMenuOpen,
+    isPreviewDemo,
+    demoAdminPath,
+    loginPreviewDemoOneClick
   } = useQnQ();
 
   const pathname = activePath || '/';
@@ -444,6 +447,29 @@ export function TopHeader() {
             <span className="s" id="brand-short">QnQ</span>
           </Link>
 
+          {isPreviewDemo && (
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '.35rem', marginInlineStart: 'auto' }}>
+              <button
+                type="button"
+                id="top-demo-student-btn"
+                className="btn sm"
+                style={{ minHeight: 'var(--ctrl-h)', padding: '0 .55rem', fontSize: '.75rem', whiteSpace: 'nowrap' }}
+                onClick={() => loginPreviewDemoOneClick()}
+              >
+                {lang === 'fa' ? '🎓 صفحه دانشجو' : '🎓 Student'}
+              </button>
+              <a
+                href={demoAdminPath || '/cp-demo-preview'}
+                data-hard-nav="1"
+                id="top-demo-admin-btn"
+                className="btn sm alt"
+                style={{ minHeight: 'var(--ctrl-h)', padding: '0 .55rem', fontSize: '.75rem', whiteSpace: 'nowrap' }}
+              >
+                {lang === 'fa' ? '🛠️ کنترل پنل' : '🛠️ Control Panel'}
+              </a>
+            </div>
+          )}
+
           <button
             type="button"
             className="iconbtn langbtn"
@@ -451,7 +477,7 @@ export function TopHeader() {
             data-lbl={lang === 'fa' ? 'en' : 'fa'}
             aria-label={trAuth('langBtnTitle', lang)}
             title={trAuth('langBtnTitle', lang)}
-            style={{ marginInlineStart: 'auto' }}
+            style={isPreviewDemo ? undefined : { marginInlineStart: 'auto' }}
             onClick={() => setLang(lang === 'fa' ? 'en' : 'fa', true)}
           >
             {trAuth('langBtnLabel', lang)}
@@ -611,6 +637,25 @@ export function TopHeader() {
               <path d="M20 20l-4-4" />
             </svg>
           </form>
+
+          {isPreviewDemo && (
+            <a
+              href={demoAdminPath || '/cp-demo-preview'}
+              data-hard-nav="1"
+              id="top-demo-admin-btn"
+              className="btn sm"
+              style={{
+                minHeight: 'var(--ctrl-h)',
+                padding: '0 .6rem',
+                fontSize: '.75rem',
+                whiteSpace: 'nowrap',
+                flexShrink: 0
+              }}
+              title={lang === 'fa' ? 'ورود ۱-کلیکی به کنترل پنل (فقط دمو)' : '1-Click Control Panel (Dev Demo Only)'}
+            >
+              {lang === 'fa' ? '🛠️ کنترل پنل' : '🛠️ Control Panel'}
+            </a>
+          )}
 
           {!isGuestMode && (
             <button

@@ -89,6 +89,7 @@ interface QnQContextValue {
   mobileMenuOpen: boolean;
   setMobileMenuOpen: React.Dispatch<React.SetStateAction<boolean>>;
   isPreviewDemo: boolean;
+  demoAdminPath: string;
   loginPreviewDemoOneClick: () => Promise<void>;
 
   // Localization & Preferences
@@ -207,7 +208,7 @@ export function QnQProvider({ children }: { children: React.ReactNode }) {
       const anchor = target?.closest ? (target.closest('a') as HTMLAnchorElement | null) : null;
       if (!anchor) return;
       const href = anchor.getAttribute('href');
-      if (!href || !href.startsWith('/') || href.startsWith('//') || href.startsWith('/admin-panel') || anchor.target === '_blank' || anchor.hasAttribute('download')) {
+      if (!href || !href.startsWith('/') || href.startsWith('//') || anchor.dataset.hardNav === '1' || anchor.target === '_blank' || anchor.hasAttribute('download')) {
         return;
       }
       e.preventDefault();
@@ -234,6 +235,7 @@ export function QnQProvider({ children }: { children: React.ReactNode }) {
   const [watermarkText, setWatermarkText] = useState<string>('');
   const [switchModalOpen, setSwitchModalOpen] = useState<boolean>(false);
   const [isPreviewDemo, setIsPreviewDemo] = useState<boolean>(false);
+  const [demoAdminPath, setDemoAdminPath] = useState<string>('/cp-demo-preview');
 
   const [lang, setLangState] = useState<LangCode>('en');
   const [pageDir, setPageDirState] = useState<DirCode>('ltr');
@@ -665,14 +667,26 @@ export function QnQProvider({ children }: { children: React.ReactNode }) {
 
       if (d && d.isPreviewBackend === true) {
         setIsPreviewDemo(true);
+        if (typeof d.demoAdminPath === 'string' && d.demoAdminPath) {
+          setDemoAdminPath(d.demoAdminPath);
+        }
+        const wantsDemoStudent =
+          typeof window !== 'undefined' &&
+          new URLSearchParams(window.location.search).get('demo_student') === '1';
+        if (wantsDemoStudent && typeof window !== 'undefined') {
+          sessionStorage.removeItem('qb_preview_logged_out');
+          try {
+            window.history.replaceState({}, '', window.location.pathname || '/');
+          } catch (e) {}
+        }
         if (
           typeof window !== 'undefined' &&
-          !sessionStorage.getItem('qb_preview_logged_out') &&
-          !initialErr
+          (wantsDemoStudent || (!sessionStorage.getItem('qb_preview_logged_out') && !initialErr))
         ) {
           const previewCourse =
             (Array.isArray(d.courses) && d.courses[0]?.slug) || 'pulmonology-tehran-fa';
           const previewToken = `preview_tok_${previewCourse}`;
+          localStorage.removeItem('qb_is_guest');
           localStorage.setItem('qb_auth_token', previewToken);
           localStorage.setItem('qb_active_course', previewCourse);
           const qr = await fetch('/api/proxy?action=qdata', {
@@ -1778,6 +1792,7 @@ export function QnQProvider({ children }: { children: React.ReactNode }) {
     mobileMenuOpen,
     setMobileMenuOpen,
     isPreviewDemo,
+    demoAdminPath,
     loginPreviewDemoOneClick,
     lang,
     pageDir,

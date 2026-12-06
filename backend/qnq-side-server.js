@@ -40,6 +40,20 @@ const JWT_SECRET = (process.env.JWT_SECRET || 'MedicalQnQ_Side_JWT_Secret_2026')
 const VERCEL_PROXY_SECRET = (process.env.VERCEL_PROXY_SECRET || '').trim();
 const ADMIN_SECRET = (process.env.ADMIN_SECRET || 'SideAdminMasterKey_QnQ_888').trim();
 
+const FORBIDDEN_ADMIN_PATHS = new Set([
+  'admin', 'admin-panel', 'administrator', 'panel', 'api', '_next', 'backend-api',
+  'login', 'register', 'dashboard', 'sessions', 'exams', 'builder', 'saved',
+  'traps', 'analytics', 'settings', 'search'
+]);
+function resolveAdminPath(raw) {
+  const cleaned = String(raw || '').trim().replace(/^\/+|\/+$/g, '');
+  if (cleaned && /^[a-zA-Z0-9][a-zA-Z0-9_-]{3,63}$/.test(cleaned) && !FORBIDDEN_ADMIN_PATHS.has(cleaned.toLowerCase())) {
+    return '/' + cleaned;
+  }
+  return '/cp-' + crypto.randomBytes(6).toString('hex');
+}
+const ADMIN_PATH = resolveAdminPath(process.env.ADMIN_PATH);
+
 if (!fs.existsSync(QDATA_DIR)) fs.mkdirSync(QDATA_DIR, { recursive: true });
 if (!fs.existsSync(BACKUP_DIR)) fs.mkdirSync(BACKUP_DIR, { recursive: true });
 
@@ -709,7 +723,7 @@ function requireAdminUi(req, res, next) {
 }
 
 app.use((req, res, next) => {
-  if (req.path.startsWith('/admin')) return next();
+  if (req.path === ADMIN_PATH || req.path.startsWith(ADMIN_PATH + '/')) return next();
   if (VERCEL_PROXY_SECRET && String(req.headers['x-vercel-proxy-secret'] || '').trim() !== VERCEL_PROXY_SECRET) {
     return res.status(403).json({ error: 'Forbidden' });
   }
@@ -1676,12 +1690,23 @@ app.get('/ping', (req, res) => {
   }
 });
 
-// ================= Web Admin Control Panel Endpoints =================
-app.get('/admin-panel', (req, res) => {
-  res.sendFile(path.join(__dirname, 'side-admin-ui.html'));
+// ================= Web Admin Control Panel Endpoints (Mounted on Secret ADMIN_PATH) =================
+const adminRouter = express.Router();
+
+adminRouter.get('/', (req, res) => {
+  try {
+    let html = fs.readFileSync(path.join(__dirname, 'side-admin-ui.html'), 'utf8');
+    const bootTag = `<script>window.__QNQ_ADMIN_BASE__=${JSON.stringify(ADMIN_PATH)};window.__QNQ_DEV_DEMO__=false;</script>\n</head>`;
+    if (html.includes('</head>')) html = html.replace('</head>', bootTag);
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(html);
+  } catch (e) {
+    res.status(500).send('Control panel UI not found');
+  }
 });
 
-app.post('/admin/ui-login', (req, res) => {
+adminRouter.post('/api/ui-login', (req, res) => {
   const ip = req.ip || 'admin';
   const rl = checkRateLimit(`admin:${ip}`);
   if (rl.blocked) return res.status(429).json({ error: `Locked for ${rl.minsLeft}m` });
@@ -1697,8 +1722,8 @@ app.post('/admin/ui-login', (req, res) => {
   res.json({ ok: true });
 });
 
-app.post('/admin/ui-logout', (req, res) => {
-  res.setHeader('Set-Cookie', 'qnq_side_admin_sess=; HttpOnly; Path=/; Max-Age=0');
+adminRouter.post('/api/ui-logout', (req, res) => {
+  res.setHeader('Set-Cookie', 'qnq_side_admin_sess=; HttpOnly; Path=/; Max-Age=0; SameSite=Lax');
   res.json({ ok: true });
 });
 
@@ -1799,7 +1824,7 @@ function getTodayUsageAnalytics() {
   };
 }
 
-app.get('/admin/overview', requireAdminUi, (req, res) => {
+adminRouter.get('/api/overview', requireAdminUi, (req, res) => {
   let progRows = [];
   try {
     progRows = db.prepare('SELECT username, course, answered_count, correct_count, wrong_count, saved_count, exams_count, total_qs, updated_at FROM user_progress').all();
@@ -2010,7 +2035,7 @@ app.get('/admin/overview', requireAdminUi, (req, res) => {
   });
 });
 
-app.get('/admin/ui-user-history', requireAdminUi, (req, res) => {
+adminRouter.get('/api/ui-user-history', requireAdminUi, (req, res) => {
   const username = String(req.query.username || '').trim().toLowerCase();
   const license = String(req.query.license || '').trim().toUpperCase();
   const users = db.prepare("SELECT id, username, course, license_code, devices, is_banned, full_name, major, term, referral_code, my_referral_code, last_device_reset, CASE WHEN password_hash IS NOT NULL AND password_hash != '' THEN 1 ELSE 0 END AS has_password, created_at, last_seen FROM users WHERE username = ? OR license_code = ?").all(username, license);
@@ -2019,7 +2044,7 @@ app.get('/admin/ui-user-history', requireAdminUi, (req, res) => {
   res.json({ users, logs, progress });
 });
 
-app.post('/admin/ui-generate', requireAdminUi, (req, res) => {
+adminRouter.post('/api/ui-generate', requireAdminUi, (req, res) => {
   const count = Math.min(Number(req.body.count) || 1, 100);
   const course = (req.body.course || 'ALL').trim().toLowerCase();
   const days = Number(req.body.days) || 0;
@@ -2065,7 +2090,7 @@ function extendLicenseExpiration(licCode, addDays) {
   db.prepare('UPDATE licenses SET expires_at = ? WHERE code = ?').run(newExp, licCode);
 }
 
-app.post('/admin/ui-action', requireAdminUi, (req, res) => {
+adminRouter.post('/api/ui-action', requireAdminUi, (req, res) => {
   const { action, license, user, licenses, newUser, note, fullName, major, term, referralCode, expiresAt, maxDevices, newPassword, clearPassword, resetDeviceCooldown, grantAllCourses, selectedCourses, days, slug } = req.body;
 
   if (action === 'edit_row') {
@@ -2278,7 +2303,7 @@ app.post('/admin/ui-action', requireAdminUi, (req, res) => {
 });
 
 // Live PM2 Server Logs Viewer
-app.get('/admin/ui-pm2-logs', requireAdminUi, (req, res) => {
+adminRouter.get('/api/ui-pm2-logs', requireAdminUi, (req, res) => {
   try {
     const outFile = path.join(PM2_LOGS_DIR, `${PM2_NAME}-out.log`);
     const errFile = path.join(PM2_LOGS_DIR, `${PM2_NAME}-error.log`);
@@ -2291,7 +2316,7 @@ app.get('/admin/ui-pm2-logs', requireAdminUi, (req, res) => {
 });
 
 // Restore Database from Backups List
-app.post('/admin/ui-restore-backup', requireAdminUi, (req, res) => {
+adminRouter.post('/api/ui-restore-backup', requireAdminUi, (req, res) => {
   const cleanName = path.basename(String(req.body.name || ''));
   const srcPath = path.join(BACKUP_DIR, cleanName);
   if (!cleanName.endsWith('.sqlite') || !fs.existsSync(srcPath)) {
@@ -2312,14 +2337,14 @@ app.post('/admin/ui-restore-backup', requireAdminUi, (req, res) => {
   setTimeout(() => process.exit(0), 300);
 });
 
-app.post('/admin/ui-create-backup-now', requireAdminUi, (req, res) => {
+adminRouter.post('/api/ui-create-backup-now', requireAdminUi, (req, res) => {
   const name = `manual_backup_${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}.sqlite`;
   const dest = path.join(BACKUP_DIR, name);
   db.exec(`VACUUM INTO '${dest.replace(/'/g, "''")}'`);
   res.json({ ok: true, name });
 });
 
-app.post('/admin/ui-upload-course', requireAdminUi, (req, res) => {
+adminRouter.post('/api/ui-upload-course', requireAdminUi, (req, res) => {
   const { filename, content } = req.body;
   if (!filename || !content) return res.status(400).json({ error: 'Missing file' });
   const cleanName = path.basename(filename).toLowerCase().replace(/[^a-z0-9_.-]/g, '');
@@ -2347,7 +2372,7 @@ app.post('/admin/ui-upload-course', requireAdminUi, (req, res) => {
   res.json({ ok: true, filename: cleanName, qCount });
 });
 
-app.get('/admin/ui-course-raw', requireAdminUi, (req, res) => {
+adminRouter.get('/api/ui-course-raw', requireAdminUi, (req, res) => {
   const safeSlug = String(req.query.slug || '').replace(/[^a-zA-Z0-9_-]/g, '');
   const target = path.join(QDATA_DIR, `${safeSlug}.js`);
   if (!fs.existsSync(target)) return res.status(404).json({ error: 'File not found' });
@@ -2360,7 +2385,7 @@ app.get('/admin/ui-course-raw', requireAdminUi, (req, res) => {
   res.json({ slug: safeSlug, content });
 });
 
-app.post('/admin/ui-delete-course', requireAdminUi, (req, res) => {
+adminRouter.post('/api/ui-delete-course', requireAdminUi, (req, res) => {
   const safeSlug = String(req.body.slug || '').replace(/[^a-zA-Z0-9_-]/g, '');
   const target = path.join(QDATA_DIR, `${safeSlug}.js`);
   if (fs.existsSync(target)) fs.unlinkSync(target);
@@ -2368,7 +2393,7 @@ app.post('/admin/ui-delete-course', requireAdminUi, (req, res) => {
   res.json({ ok: true });
 });
 
-app.get('/admin/ui-backup-db', requireAdminUi, (req, res) => {
+adminRouter.get('/api/ui-backup-db', requireAdminUi, (req, res) => {
   const stamp = new Date().toISOString().slice(0, 10);
   const tmpFile = path.join(BACKUP_DIR, `download_${Date.now()}.sqlite`);
   db.exec(`VACUUM INTO '${tmpFile.replace(/'/g, "''")}'`);
@@ -2377,7 +2402,7 @@ app.get('/admin/ui-backup-db', requireAdminUi, (req, res) => {
   });
 });
 
-app.post('/admin/ui-import-db', requireAdminUi, (req, res) => {
+adminRouter.post('/api/ui-import-db', requireAdminUi, (req, res) => {
   const rawB64 = String((req.body && req.body.base64) || '').trim();
   if (!rawB64) {
     return res.status(400).json({ error: 'Missing database file payload' });
@@ -2439,8 +2464,8 @@ app.post('/admin/ui-import-db', requireAdminUi, (req, res) => {
   }
 });
 
-// ================= Legacy CLI Admin Endpoints =================
-app.post('/admin/generate', (req, res) => {
+// ================= CLI Admin Endpoints (Mounted under secret ADMIN_PATH/cli) =================
+adminRouter.post('/cli/generate', (req, res) => {
   if (req.headers['x-admin-secret'] !== ADMIN_SECRET) return res.status(403).json({ error: 'Unauthorized' });
   const count = Number(req.body.count) || 1;
   const course = (req.body.course || 'ALL').trim().toLowerCase();
@@ -2456,7 +2481,7 @@ app.post('/admin/generate', (req, res) => {
   res.json({ course, licenses: created });
 });
 
-app.get('/admin/users', (req, res) => {
+adminRouter.get('/cli/users', (req, res) => {
   if (req.headers['x-admin-secret'] !== ADMIN_SECRET) return res.status(403).json({ error: 'Unauthorized' });
   const users = db.prepare('SELECT id, username, course, license_code, devices, is_banned, full_name, major, term, referral_code, last_device_reset, created_at, last_seen FROM users').all();
   const licenses = db.prepare('SELECT * FROM licenses').all();
@@ -2464,7 +2489,7 @@ app.get('/admin/users', (req, res) => {
   res.json({ users, licenses, recent_logs: logs });
 });
 
-app.post('/admin/reset-device', (req, res) => {
+adminRouter.post('/cli/reset-device', (req, res) => {
   if (req.headers['x-admin-secret'] !== ADMIN_SECRET) return res.status(403).json({ error: 'Unauthorized' });
   const { username } = req.body;
   if (!username) return res.status(400).json({ error: 'Username required' });
@@ -2472,7 +2497,7 @@ app.post('/admin/reset-device', (req, res) => {
   res.json({ ok: true, reset_user: username.trim().toLowerCase() });
 });
 
-app.post('/admin/ban', (req, res) => {
+adminRouter.post('/cli/ban', (req, res) => {
   if (req.headers['x-admin-secret'] !== ADMIN_SECRET) return res.status(403).json({ error: 'Unauthorized' });
   const { username, ban } = req.body;
   if (!username) return res.status(400).json({ error: 'Username required' });
@@ -2480,10 +2505,13 @@ app.post('/admin/ban', (req, res) => {
   res.json({ ok: true, username: username.trim().toLowerCase(), banned: !!ban });
 });
 
+app.use(ADMIN_PATH, adminRouter);
+
 app.use((err, req, res, next) => {
   console.error('Server Error:', err && err.message ? err.message : err);
   if (res.headersSent) return next(err);
   res.status(500).json({ error: 'Internal server error' });
 });
 
-app.listen(PORT, '0.0.0.0', () => console.log(`QnQ-Side-Server running on port ${PORT} (PM2: ${PM2_NAME})`));
+const BIND_HOST = (process.env.BIND_HOST || '0.0.0.0').trim();
+app.listen(PORT, BIND_HOST, () => console.log(`QnQ-Side-Server running on ${BIND_HOST}:${PORT} (PM2: ${PM2_NAME}) | Control Panel Path: ${ADMIN_PATH}`));

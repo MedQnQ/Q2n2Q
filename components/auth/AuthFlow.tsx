@@ -31,6 +31,7 @@ export function AuthFlow() {
     lang,
     bootCourseSession,
     isPreviewDemo,
+    demoAdminPath,
     loginPreviewDemoOneClick
   } = useQnQ();
 
@@ -573,8 +574,8 @@ export function AuthFlow() {
                 }}
               >
                 {lang === 'fa'
-                  ? '⚡ ابزارهای اختصاصی پیش‌نمایش دمو (در نسخه دیپلوی غیرفعال است)'
-                  : '⚡ Preview Demo Tools (Disabled on Deployed Production)'}
+                  ? '⚡ ابزارهای اختصاصی دمو Dev Server (در سرور اصلی غیرفعال است)'
+                  : '⚡ Dev Server Demo Tools (Disabled on Production Server)'}
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '.5rem' }}>
                 <button
@@ -589,10 +590,11 @@ export function AuthFlow() {
                   }}
                   onClick={() => loginPreviewDemoOneClick()}
                 >
-                  {lang === 'fa' ? '⚡ ورود ۱-کلیکی (Bypass)' : '⚡ 1-Click Bypass Auth'}
+                  {lang === 'fa' ? '🎓 صفحه دانشجو (۱-کلیک)' : '🎓 1-Click Student Portal'}
                 </button>
                 <a
-                  href="/admin-panel"
+                  href={demoAdminPath || '/cp-demo-preview'}
+                  data-hard-nav="1"
                   id="qb-demo-admin-btn"
                   className="btn alt"
                   style={{
@@ -603,7 +605,7 @@ export function AuthFlow() {
                     textAlign: 'center'
                   }}
                 >
-                  {lang === 'fa' ? '🛠️ کنترل پنل ادمین' : '🛠️ Control Panel'}
+                  {lang === 'fa' ? '🛠️ کنترل پنل (۱-کلیک)' : '🛠️ 1-Click Control Panel'}
                 </a>
               </div>
             </div>
