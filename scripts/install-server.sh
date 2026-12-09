@@ -431,7 +431,8 @@ safe_uninstall_qnq_only() {
     fi
     ok "Removed isolated /etc/nginx/sites-enabled/medical-qnq config."
   fi
-  rm -f /usr/local/bin/qnq-update /usr/local/bin/qnq-secrets /usr/local/bin/qnq-stat /usr/local/bin/qnq-uninstall
+  rm -rf /etc/nginx/ssl/medical-qnq 2>/dev/null || true
+  rm -f /usr/local/bin/qnq-update /usr/local/bin/qnq-nginx /usr/local/bin/qnq-secrets /usr/local/bin/qnq-stat /usr/local/bin/qnq-uninstall
   ok "Medical QnQ removed cleanly. Your other projects on ports 4000 & 4100 were not touched."
   exit 0
 }
@@ -1130,7 +1131,7 @@ EOF
 fi
 
 # Install convenient global CLI helpers
-chmod +x "$APP_DIR/scripts/install-server.sh" "$APP_DIR/scripts/update-server.sh"
+chmod +x "$APP_DIR/scripts/install-server.sh" "$APP_DIR/scripts/update-server.sh" "$APP_DIR/scripts/configure-nginx.sh" 2>/dev/null || true
 rm -f /usr/local/bin/qnq-update
 cat > /usr/local/bin/qnq-update <<EOF
 #!/usr/bin/env bash
@@ -1140,10 +1141,17 @@ BRANCH="\$(git -C "\$APP_DIR" rev-parse --abbrev-ref HEAD 2>/dev/null || echo ma
 git -C "\$APP_DIR" config core.fileMode false 2>/dev/null || true
 git -C "\$APP_DIR" fetch origin "\$BRANCH"
 git -C "\$APP_DIR" reset --hard "origin/\$BRANCH"
-chmod +x "\$APP_DIR/scripts/install-server.sh" "\$APP_DIR/scripts/update-server.sh" 2>/dev/null || true
+chmod +x "\$APP_DIR/scripts/install-server.sh" "\$APP_DIR/scripts/update-server.sh" "\$APP_DIR/scripts/configure-nginx.sh" 2>/dev/null || true
 exec bash "\$APP_DIR/scripts/update-server.sh" --already-pulled
 EOF
 chmod +x /usr/local/bin/qnq-update
+
+cat > /usr/local/bin/qnq-nginx <<EOF
+#!/usr/bin/env bash
+set -euo pipefail
+exec bash "${APP_DIR}/scripts/configure-nginx.sh" "\$@"
+EOF
+chmod +x /usr/local/bin/qnq-nginx
 
 cat > /usr/local/bin/qnq-secrets <<EOF
 #!/usr/bin/env bash
@@ -1166,7 +1174,7 @@ BHOST="\${BIND_HOST:-0.0.0.0}"
 PANEL_PATH="\${ADMIN_PATH:-}"
 
 if [ "\$MODE" = "domain" ] && [ -n "\${QNQ_DOMAIN:-}" ]; then
-  if [ -d "/etc/letsencrypt/live/\${QNQ_DOMAIN}" ]; then
+  if [ -d "/etc/letsencrypt/live/\${QNQ_DOMAIN}" ] || [ -f "/etc/nginx/ssl/medical-qnq/origin.crt" ]; then
     BASE_URL="https://\${QNQ_DOMAIN}"
   else
     BASE_URL="http://\${QNQ_DOMAIN}"
@@ -1181,7 +1189,7 @@ else
   if [ "\$BHOST" = "0.0.0.0" ]; then
     VERCEL_BACKEND="http://\${PUBLIC_IP}:\${BPORT}"
   else
-    VERCEL_BACKEND="(Backend bound to 127.0.0.1 only — re-run installer to expose for Vercel)"
+    VERCEL_BACKEND="(Backend bound to 127.0.0.1 only — run: sudo qnq-nginx to switch mode)"
   fi
 fi
 
@@ -1254,6 +1262,7 @@ fi
 /usr/local/bin/qnq-secrets
 
 echo "${C_DIM}  Useful Commands:${C_RESET}"
+echo "    ${C_CYAN}qnq-nginx${C_RESET}       Enable/switch Nginx & Cloudflare Domain (or back to direct ports) anytime"
 echo "    ${C_CYAN}qnq-update${C_RESET}      Pull latest GitHub commits, rebuild & restart Medical QnQ only"
 echo "    ${C_CYAN}qnq-secrets${C_RESET}     Print Control Panel URL, passwords & Vercel Backup env vars"
 echo "    ${C_CYAN}qnq-stat${C_RESET}        Inspect users/licenses directly in terminal"

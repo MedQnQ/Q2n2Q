@@ -38,12 +38,11 @@ if [ "${1:-}" != "--already-pulled" ]; then
   git -C "$APP_DIR" fetch origin "$BRANCH"
   git -C "$APP_DIR" reset --hard "origin/$BRANCH"
 fi
-chmod +x "$APP_DIR/scripts/install-server.sh" "$APP_DIR/scripts/update-server.sh" 2>/dev/null || true
+chmod +x "$APP_DIR/scripts/install-server.sh" "$APP_DIR/scripts/update-server.sh" "$APP_DIR/scripts/configure-nginx.sh" 2>/dev/null || true
 
-# Upgrade legacy symlinked /usr/local/bin/qnq-update to standalone force-sync wrapper
-if [ -L /usr/local/bin/qnq-update ]; then
-  rm -f /usr/local/bin/qnq-update
-  cat > /usr/local/bin/qnq-update <<EOF
+# Ensure /usr/local/bin/qnq-update is a standalone force-sync wrapper & install /usr/local/bin/qnq-nginx
+rm -f /usr/local/bin/qnq-update
+cat > /usr/local/bin/qnq-update <<EOF
 #!/usr/bin/env bash
 set -euo pipefail
 APP_DIR="${APP_DIR}"
@@ -51,11 +50,18 @@ BRANCH="\$(git -C "\$APP_DIR" rev-parse --abbrev-ref HEAD 2>/dev/null || echo ma
 git -C "\$APP_DIR" config core.fileMode false 2>/dev/null || true
 git -C "\$APP_DIR" fetch origin "\$BRANCH"
 git -C "\$APP_DIR" reset --hard "origin/\$BRANCH"
-chmod +x "\$APP_DIR/scripts/install-server.sh" "\$APP_DIR/scripts/update-server.sh" 2>/dev/null || true
+chmod +x "\$APP_DIR/scripts/install-server.sh" "\$APP_DIR/scripts/update-server.sh" "\$APP_DIR/scripts/configure-nginx.sh" 2>/dev/null || true
 exec bash "\$APP_DIR/scripts/update-server.sh" --already-pulled
 EOF
-  chmod +x /usr/local/bin/qnq-update
-fi
+chmod +x /usr/local/bin/qnq-update
+
+cat > /usr/local/bin/qnq-nginx <<EOF
+#!/usr/bin/env bash
+set -euo pipefail
+exec bash "${APP_DIR}/scripts/configure-nginx.sh" "\$@"
+EOF
+chmod +x /usr/local/bin/qnq-nginx
+
 
 echo "${C_TEAL}▸ [2/4] Checking backend dependencies (idle CPU priority)...${C_RESET}"
 cp "$APP_DIR/backend/side-package.json" "$APP_DIR/backend/package.json"
