@@ -14,6 +14,7 @@ qdata/
 data/
 *.md
 !vercel-backup/README.md
+!SERVER-AND-DOMAIN-GUIDE.md
 .DS_Store
 Thumbs.db
 .aistudio/
