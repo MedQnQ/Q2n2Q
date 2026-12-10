@@ -58,52 +58,35 @@ set_env_kv() {
   fi
 }
 
-apply_iran_vpn_network_tuning() {
-  info "Applying Iran + VPN network optimizations (BBR + PMTU Blackhole & MSS fix for ports 80/443 only)..."
+apply_safe_network_tuning() {
+  info "Applying safe network tuning (TCP BBR only; removing any TFO/MSS overrides that can conflict with Iran DPI)..."
 
-  # 1. Kernel TCP BBR + MTU Probing (fixes "SSL accepted but content hangs / ERR_TIMED_OUT" over VPNs & Iran 4G/ADSL)
-  cat > /etc/sysctl.d/99-medical-qnq-network.conf <<'SYSCTL'
-# Medical QnQ — Iran & VPN Anti-Timeout Network Tuning (safe for all existing apps)
-net.core.default_qdisc = fq
-net.ipv4.tcp_congestion_control = bbr
-net.ipv4.tcp_mtu_probing = 2
-net.ipv4.tcp_base_mss = 1024
-net.ipv4.tcp_slow_start_after_idle = 0
-net.ipv4.tcp_fastopen = 3
-SYSCTL
-  modprobe tcp_bbr >/dev/null 2>&1 || true
-  sysctl --system >/dev/null 2>&1 || sysctl -p /etc/sysctl.d/99-medical-qnq-network.conf >/dev/null 2>&1 || true
-
-  # 2. TCP MSS Clamping (1220 bytes) ONLY on Nginx outgoing SYN+ACK ports 80 & 443
-  # Ensures client->server upload packets also fit WireGuard/OpenVPN/V2Ray/Iran 4G/PPPoE (MTU 1280-1420)
-  # Leaves ports 4000 & 4100 completely untouched!
+  # Remove any legacy TFO / aggressive MTU probing / iptables TCPMSS rules
   if command -v iptables >/dev/null 2>&1; then
     for p in 80 443; do
       while iptables -t mangle -D POSTROUTING -p tcp --sport "$p" --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1220 2>/dev/null; do :; done
-      iptables -t mangle -A POSTROUTING -p tcp --sport "$p" --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1220 2>/dev/null || true
     done
-    # Persist MSS clamping across server reboots via lightweight oneshot service
-    cat > /etc/systemd/system/qnq-mss-clamp.service <<'UNIT'
-[Unit]
-Description=Medical QnQ TCP MSS Clamping for Iran & VPN (Ports 80/443 only)
-After=network-online.target
-Wants=network-online.target
-
-[Service]
-Type=oneshot
-RemainAfterExit=yes
-ExecStart=/bin/sh -c 'iptables -t mangle -C POSTROUTING -p tcp --sport 80 --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1220 2>/dev/null || iptables -t mangle -A POSTROUTING -p tcp --sport 80 --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1220; iptables -t mangle -C POSTROUTING -p tcp --sport 443 --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1220 2>/dev/null || iptables -t mangle -A POSTROUTING -p tcp --sport 443 --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1220'
-
-[Install]
-WantedBy=multi-user.target
-UNIT
-    systemctl daemon-reload >/dev/null 2>&1 || true
-    systemctl enable qnq-mss-clamp.service >/dev/null 2>&1 || true
   fi
+  if [ -f /etc/systemd/system/qnq-mss-clamp.service ]; then
+    systemctl disable --now qnq-mss-clamp.service >/dev/null 2>&1 || true
+    rm -f /etc/systemd/system/qnq-mss-clamp.service
+    systemctl daemon-reload >/dev/null 2>&1 || true
+  fi
+
+  # Keep ONLY universally safe Linux TCP BBR (never touches TFO, MSS, or ports 4000/4100)
+  cat > /etc/sysctl.d/99-medical-qnq-network.conf <<'SYSCTL'
+# Medical QnQ — Clean & Safe TCP BBR Tuning
+net.core.default_qdisc = fq
+net.ipv4.tcp_congestion_control = bbr
+net.ipv4.tcp_mtu_probing = 0
+net.ipv4.tcp_fastopen = 1
+SYSCTL
+  modprobe tcp_bbr >/dev/null 2>&1 || true
+  sysctl -p /etc/sysctl.d/99-medical-qnq-network.conf >/dev/null 2>&1 || true
 
   local cc
   cc="$(sysctl -n net.ipv4.tcp_congestion_control 2>/dev/null || echo 'default')"
-  ok "Network tuned: TCP=${cc}, tcp_mtu_probing=2 (base_mss=1024), TCPMSS=1220 on :80/:443 (ports 4000 & 4100 untouched)."
+  ok "Clean network state applied: TCP=${cc} (TFO/MSS overrides removed; ports 4000 & 4100 untouched)."
 }
 
 # Fast non-interactive flag: `sudo qnq-nginx --optimize` applies BBR + MSS + HTTP/2 + 4k TLS buffers immediately
@@ -170,7 +153,7 @@ case "$CHOICE" in
       ok "Nginx installed."
     fi
 
-    apply_iran_vpn_network_tuning
+    apply_safe_network_tuning
 
     # Create a fallback 10-year Origin SSL certificate for Port 443
     SSL_DIR="/etc/nginx/ssl/medical-qnq"
@@ -186,7 +169,7 @@ case "$CHOICE" in
     CERT_CRT="${SSL_DIR}/origin.crt"
     CERT_KEY="${SSL_DIR}/origin.key"
     HAS_LE_CERT=0
-    if [ "$SSL_CHOICE" = "2" ] && [ -f "/etc/letsencrypt/live/${NEW_DOMAIN}/fullchain.pem" ] && [ -f "/etc/letsencrypt/live/${NEW_DOMAIN}/privkey.pem" ]; then
+    if [ -f "/etc/letsencrypt/live/${NEW_DOMAIN}/fullchain.pem" ] && [ -f "/etc/letsencrypt/live/${NEW_DOMAIN}/privkey.pem" ]; then
       CERT_CRT="/etc/letsencrypt/live/${NEW_DOMAIN}/fullchain.pem"
       CERT_KEY="/etc/letsencrypt/live/${NEW_DOMAIN}/privkey.pem"
       HAS_LE_CERT=1
